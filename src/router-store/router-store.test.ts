@@ -1,0 +1,149 @@
+import type { EndpointStoreObject } from './interfaces/index.js';
+import type { EndpointResult } from '../endpoint-store/index.js';
+
+import { describe, it } from 'node:test';
+
+import { RouterWithEndpointsError, InvalidRouterChildError } from './errors/index.js';
+import { RouterStore } from './router-store.js';
+
+class Users { }
+class Posts { }
+
+const endpoint = (path?: string): EndpointResult => ({
+    callback() { },
+    method: 'get',
+    path
+});
+
+const fakeEndpointStore = (
+    ...entries: [new() => object, EndpointResult[]][]
+): EndpointStoreObject => {
+    const endpoints = new Map(entries);
+    return { get: x => endpoints.get(x) ?? null };
+};
+
+describe('RouterStore.set()', () => {
+    it('Rejects a class that already has endpoints', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint('/users')]]));
+
+        t.assert.throws(
+            () => store.set({ children: [] })(Users),
+            new RouterWithEndpointsError('Users')
+        );
+
+        t.assert.strictEqual(store.get(Users), null);
+    });
+});
+
+describe('RouterStore.get()', () => {
+    it('Returns null when the class is not a router', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint('/users')]]));
+
+        t.assert.strictEqual(store.get(Users), null);
+    });
+
+    it('Returns an empty array when the router has no children', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore());
+
+        @store.set({ path: '/api', children: [] })
+        class Api { }
+
+        t.assert.deepStrictEqual(store.get(Api), []);
+    });
+
+    it('Adds its path to the endpoints, in the order of the children', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore(
+            [Users, [endpoint('/users/me'), endpoint('/users/:id')]],
+            [Posts, [endpoint('posts'), endpoint()]]
+        ));
+
+        @store.set({ path: '/api', children: [Posts, Users] })
+        class Api { }
+
+        t.assert.deepStrictEqual(
+            store.get(Api)?.map(x => x.path),
+            ['/api/posts', '/api', '/api/users/me', '/api/users/:id']
+        );
+    });
+
+    it('Keeps the paths of the endpoints when it has no path', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore(
+            [Users, [endpoint('/users'), endpoint()]]
+        ));
+
+        @store.set({ children: [Users] })
+        class Api { }
+
+        t.assert.deepStrictEqual(store.get(Api)?.map(x => x.path), ['/users', undefined]);
+    });
+
+    it('Accumulates the paths of the nested routers', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore(
+            [Users, [endpoint('/:id')]],
+            [Posts, [endpoint('/posts')]]
+        ));
+
+        @store.set({ path: '/users', children: [Users] })
+        class UsersRouter { }
+
+        @store.set({ children: [UsersRouter] })
+        class V1 { }
+
+        @store.set({ path: '/api', children: [V1, Posts] })
+        class Api { }
+
+        t.assert.deepStrictEqual(store.get(Api)?.map(x => x.path), ['/api/users/:id', '/api/posts']);
+        t.assert.deepStrictEqual(store.get(UsersRouter)?.map(x => x.path), ['/users/:id']);
+    });
+
+    it('Supports the same child in several routers', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint('/users')]]));
+
+        @store.set({ path: '/v1', children: [Users] })
+        class V1 { }
+
+        @store.set({ path: '/v2', children: [Users] })
+        class V2 { }
+
+        @store.set({ children: [V1, V2] })
+        class Api { }
+
+        t.assert.deepStrictEqual(store.get(Api)?.map(x => x.path), ['/v1/users', '/v2/users']);
+    });
+
+    it('Keeps the method and the callback without altering the original', (t: it.TestContext) => {
+        const original: EndpointResult = { ...endpoint('/users'), method: 'post' };
+        const store = new RouterStore(fakeEndpointStore([Users, [original]]));
+
+        @store.set({ path: '/api', children: [Users] })
+        class Api { }
+
+        const [ result ] = store.get(Api)!;
+        t.assert.strictEqual(result.method, 'post');
+        t.assert.strictEqual(result.callback, original.callback);
+        t.assert.strictEqual(original.path, '/users');
+    });
+
+    it('Rejects a child without endpoints that is not a router', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint('/users')]]));
+
+        @store.set({ path: '/v1', children: [Users, Posts] })
+        class V1 { }
+
+        @store.set({ path: '/api', children: [V1] })
+        class Api { }
+
+        t.assert.throws(() => store.get(Api), new InvalidRouterChildError('V1', 'Posts'));
+    });
+
+    it('Does not share routers between stores', (t: it.TestContext) => {
+        const storeA = new RouterStore(fakeEndpointStore());
+        const storeB = new RouterStore(fakeEndpointStore());
+
+        @storeA.set({ children: [] })
+        class Api { }
+
+        t.assert.deepStrictEqual(storeA.get(Api), []);
+        t.assert.strictEqual(storeB.get(Api), null);
+    });
+});

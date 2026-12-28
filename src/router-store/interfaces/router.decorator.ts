@@ -1,0 +1,1 @@
+export type RouterDecorator = (constructor: new() => object) => void;
