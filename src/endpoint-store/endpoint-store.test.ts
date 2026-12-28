@@ -3,12 +3,12 @@ import type { EndpointMethod } from './interfaces/index.js';
 
 import { describe, it } from 'node:test';
 
+import { InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
 import { EndpointStore } from './endpoint-store.js';
 
-describe('EndpointStore', { concurrency: 1 }, () => {
-    const store = new EndpointStore();
-
-    it('Create endpoints', (t: it.TestContext) => {
+describe('EndpointStore', () => {
+    it('Registers endpoints and reads them by class', (t: it.TestContext) => {
+        const store = new EndpointStore();
         class Pendejo {
             @store.set('get')
             foo(req: Request, res: Response): void {
@@ -32,15 +32,9 @@ describe('EndpointStore', { concurrency: 1 }, () => {
                 res.end('Joder.bar()');
             }
         }
-    });
 
-    it('Read all endpoints', (t: it.TestContext) => {
-        const [
-            pendejoFoo,
-            pendejoBar,
-            joderFoo,
-            joderBar,
-        ] = store.build();
+        const [ pendejoFoo, pendejoBar ] = store.get(Pendejo)!;
+        const [ joderFoo, joderBar ] = store.get(Joder)!;
 
         t.assert.strictEqual(pendejoFoo.method, 'get');
         t.assert.strictEqual(pendejoBar.method, 'post');
@@ -96,7 +90,7 @@ describe('EndpointStore.set()', () => {
         }
 
         t.assert.deepStrictEqual(
-            store.build().map(({ method, path }) => ({ method, path })),
+            store.get(Target)?.map(({ method, path }) => ({ method, path })),
             methods.map(method => ({ method, path: `/${method}/:id` }))
         );
     });
@@ -111,7 +105,7 @@ describe('EndpointStore.set()', () => {
             bar(req: Request, res: Response): void { }
         }
 
-        t.assert.deepStrictEqual(store.build().map(x => x.path), [undefined, '']);
+        t.assert.deepStrictEqual(store.get(Target)?.map(x => x.path), [undefined, '']);
     });
 
     it('Registers all the decorators of a same method, bottom to top', (t: it.TestContext) => {
@@ -125,7 +119,7 @@ describe('EndpointStore.set()', () => {
         }
 
         const { req, res, out } = fakeHttp();
-        const endpoints = store.build();
+        const endpoints = store.get(Target)!;
         endpoints.forEach(x => x.callback(req, res));
 
         t.assert.deepStrictEqual(endpoints.map(x => x.path), ['/bottom', '/top']);
@@ -143,7 +137,7 @@ describe('EndpointStore.set()', () => {
         }
 
         const { req, res, out } = fakeHttp();
-        store.build()[0].callback(req, res);
+        store.get(Target)![0].callback(req, res);
         t.assert.deepStrictEqual(out, ['symbol']);
     });
 
@@ -160,12 +154,13 @@ describe('EndpointStore.set()', () => {
             return Target;
         };
 
-        create('first');
-        create('second');
+        const first = create('first');
+        const second = create('second');
 
         const { req, res, out } = fakeHttp();
-        store.build().forEach(x => x.callback(req, res));
-        t.assert.deepStrictEqual(out, ['first', 'second']);
+        store.get(second)?.forEach(x => x.callback(req, res));
+        store.get(first)?.forEach(x => x.callback(req, res));
+        t.assert.deepStrictEqual(out, ['second', 'first']);
     });
 
     it('Does not share endpoints between stores', (t: it.TestContext) => {
@@ -179,39 +174,26 @@ describe('EndpointStore.set()', () => {
             bar(req: Request, res: Response): void { }
         }
 
-        t.assert.deepStrictEqual(storeA.build().map(x => x.path), ['/a']);
-        t.assert.deepStrictEqual(storeB.build().map(x => x.path), ['/b']);
+        t.assert.deepStrictEqual(storeA.get(Target)?.map(x => x.path), ['/a']);
+        t.assert.deepStrictEqual(storeB.get(Target)?.map(x => x.path), ['/b']);
     });
 
     it('Rejects static methods without registering them', (t: it.TestContext) => {
         const store = new EndpointStore();
+        const rejected: (new() => object)[] = [];
         t.assert.throws(() => {
             class Target {
+                static {
+                    rejected.push(this);
+                }
+
                 @store.set('get')
                 static foo(req: Request, res: Response): void { }
             }
-        }, {
-            name: 'TypeError',
-            message:
-                'Cannot decorate the static method "Target.foo" as an endpoint: ' +
-                'only instance methods are supported.'
-        });
+        }, new StaticEndpointError('Target', 'foo'));
 
-        t.assert.deepStrictEqual(store.build(), []);
-    });
-
-    it('Describes symbols in the error', (t: it.TestContext) => {
-        const store = new EndpointStore();
-        const key = Symbol('foo');
-        t.assert.throws(() => {
-            class Target {
-                @store.set('get')
-                static [key](req: Request, res: Response): void { }
-            }
-        }, {
-            name: 'TypeError',
-            message: /"Target\.Symbol\(foo\)"/
-        });
+        t.assert.strictEqual(rejected.length, 1);
+        t.assert.strictEqual(store.get(rejected[0]), null);
     });
 
     it('Keeps working after rejecting a method', (t: it.TestContext) => {
@@ -221,14 +203,14 @@ describe('EndpointStore.set()', () => {
                 @store.set('get', '/wrong')
                 static foo(req: Request, res: Response): void { }
             }
-        }, TypeError);
+        }, StaticEndpointError);
 
         class Right {
             @store.set('get', '/right')
             foo(req: Request, res: Response): void { }
         }
 
-        t.assert.deepStrictEqual(store.build().map(x => x.path), ['/right']);
+        t.assert.deepStrictEqual(store.get(Right)?.map(x => x.path), ['/right']);
     });
 
     it('Rejects targets that are not a class prototype', (t: it.TestContext) => {
@@ -242,59 +224,83 @@ describe('EndpointStore.set()', () => {
         }
 
         const descriptor = Object.getOwnPropertyDescriptor(target, 'foo')!;
-        const error = {
-            name: 'TypeError',
-            message:
-                'Cannot decorate "foo" as an endpoint: ' +
-                'the target must be the prototype of a class.'
-        };
+        const error = new InvalidEndpointTargetError('foo');
 
         t.assert.throws(() => store.set('get')(target, 'foo', descriptor), error);
         t.assert.throws(() => store.set('get')(new Target(), 'foo', descriptor), error);
-        t.assert.deepStrictEqual(store.build(), []);
+        t.assert.strictEqual(store.get(Target), null);
+        t.assert.strictEqual(store.get(Object), null);
     });
 });
 
-describe('EndpointStore.build()', () => {
-    it('Returns an empty array when the store is empty', (t: it.TestContext) => {
-        t.assert.deepStrictEqual(new EndpointStore().build(), []);
+describe('EndpointStore.get()', () => {
+    it('Returns null when the class has no endpoints', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        class Decorated {
+            @store.set('get')
+            foo(req: Request, res: Response): void { }
+        }
+
+        class Plain {
+            foo(req: Request, res: Response): void { }
+        }
+
+        t.assert.strictEqual(new EndpointStore().get(Decorated), null);
+        t.assert.strictEqual(store.get(Plain), null);
+        t.assert.strictEqual(store.get(Decorated)?.length, 1);
     });
 
     it('Returns a snapshot that cannot alter the store', (t: it.TestContext) => {
         const store = new EndpointStore();
-        class First {
-            @store.set('get', '/first')
+        class Target {
+            @store.set('get', '/foo')
             foo(req: Request, res: Response): void { }
+
+            bar(req: Request, res: Response): void { }
         }
 
-        const before = store.build();
-        class Second {
-            @store.set('get', '/second')
-            foo(req: Request, res: Response): void { }
-        }
+        const before = store.get(Target)!;
+        const descriptor = Object.getOwnPropertyDescriptor(Target.prototype, 'bar')!;
+        store.set('get', '/bar')(Target.prototype, 'bar', descriptor);
 
         t.assert.strictEqual(before.length, 1);
         before[0].path = '/hacked';
         before.length = 0;
 
-        t.assert.deepStrictEqual(store.build().map(x => x.path), ['/first', '/second']);
+        t.assert.deepStrictEqual(store.get(Target)?.map(x => x.path), ['/foo', '/bar']);
     });
 
-    it('Keeps the order with a lot of controllers', (t: it.TestContext) => {
+    it('Keeps the order in which the methods are declared', (t: it.TestContext) => {
         const store = new EndpointStore();
-        const expected: string[] = [];
-        for (let i = 0; i < 1000; i++) {
-            expected.push(`/${i}/foo`, `/${i}/bar`);
-            class Target {
-                @store.set('get', `/${i}/foo`)
-                foo(req: Request, res: Response): void { }
+        class Target {
+            @store.set('get', '/users/me')
+            zeta(req: Request, res: Response): void { }
 
-                @store.set('get', `/${i}/bar`)
-                bar(req: Request, res: Response): void { }
-            }
+            @store.set('get', '/users/:id')
+            alpha(req: Request, res: Response): void { }
+
+            @store.set('post', '/users')
+            media(req: Request, res: Response): void { }
         }
 
-        t.assert.deepStrictEqual(store.build().map(x => x.path), expected);
+        t.assert.deepStrictEqual(
+            store.get(Target)?.map(x => x.path),
+            ['/users/me', '/users/:id', '/users']
+        );
+    });
+
+    it('Only accepts classes that can be created without arguments', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        abstract class Abstract { }
+        class WithArguments {
+            constructor(value: string) { }
+        }
+
+        // The type check is what fails if the compiler starts to accept them
+        // @ts-expect-error
+        t.assert.strictEqual(store.get(Abstract), null);
+        // @ts-expect-error
+        t.assert.strictEqual(store.get(WithArguments), null);
     });
 });
 
@@ -312,7 +318,7 @@ describe('EndpointResult.callback()', () => {
         }
 
         const { req, res } = fakeHttp();
-        const [ endpoint ] = store.build();
+        const [ endpoint ] = store.get(Target)!;
         t.assert.strictEqual(instances.length, 0);
 
         endpoint.callback(req, res);
@@ -337,7 +343,7 @@ describe('EndpointResult.callback()', () => {
         }
 
         const { req, res, out } = fakeHttp();
-        const { callback } = store.build()[0];
+        const { callback } = store.get(Target)![0];
         callback(req, res);
         callback(req, res);
         t.assert.deepStrictEqual(out, ['1', '1']);
@@ -357,7 +363,7 @@ describe('EndpointResult.callback()', () => {
         }
 
         const { res, out } = fakeHttp();
-        const [ endpoint ] = store.build();
+        const [ endpoint ] = store.get(Target)!;
         await Promise.all(['/a', '/b', '/c'].map(url =>
             endpoint.callback({ url } as Request, res)
         ));
@@ -376,7 +382,7 @@ describe('EndpointResult.callback()', () => {
         }
 
         const { req, res } = fakeHttp();
-        store.build()[0].callback(req, res);
+        store.get(Target)![0].callback(req, res);
         t.assert.strictEqual(args.length, 2);
         t.assert.strictEqual(args[0], req);
         t.assert.strictEqual(args[1], res);
@@ -406,7 +412,8 @@ describe('EndpointResult.callback()', () => {
         }
 
         const { req, res } = fakeHttp();
-        const [ sync, async, broken ] = store.build();
+        const [ sync, async ] = store.get(Target)!;
+        const [ broken ] = store.get(Broken)!;
         t.assert.throws(() => sync.callback(req, res), { message: 'sync' });
         await t.assert.rejects(async () => async.callback(req, res), { message: 'async' });
         t.assert.throws(() => broken.callback(req, res), { message: 'constructor' });
@@ -416,7 +423,7 @@ describe('EndpointResult.callback()', () => {
 // Decorating only affects the method of the class where the decorator is written.
 // An override is a new method, so it must be decorated again to become an endpoint.
 describe('EndpointStore with inheritance', () => {
-    it('Does not register an override that is not decorated', (t: it.TestContext) => {
+    it('Returns only the endpoints decorated in the class itself', (t: it.TestContext) => {
         const store = new EndpointStore();
         class Base {
             @store.set('get')
@@ -437,10 +444,13 @@ describe('EndpointStore with inheritance', () => {
         }
 
         const { req, res, out } = fakeHttp();
-        const endpoints = store.build();
-        endpoints.forEach(x => x.callback(req, res));
+        const base = store.get(Base)!;
+        const child = store.get(Child)!;
+        t.assert.deepStrictEqual(base.map(x => x.method), ['get']);
+        t.assert.deepStrictEqual(child.map(x => x.method), ['post']);
 
-        t.assert.deepStrictEqual(endpoints.map(x => x.method), ['get', 'post']);
+        base[0].callback(req, res);
+        child[0].callback(req, res);
         t.assert.deepStrictEqual(out, ['Base.foo() on Base', 'Base.foo() on Child']);
     });
 
@@ -462,39 +472,31 @@ describe('EndpointStore with inheritance', () => {
         }
 
         const { req, res, out } = fakeHttp();
-        const [ base, child, ...others ] = store.build();
-        t.assert.deepStrictEqual(others, []);
-        t.assert.strictEqual(base.path, '/base');
-        t.assert.strictEqual(child.path, '/child');
+        const base = store.get(Base)!;
+        const child = store.get(Child)!;
+        t.assert.deepStrictEqual(base.map(x => x.path), ['/base']);
+        t.assert.deepStrictEqual(child.map(x => x.path), ['/child']);
 
-        base.callback(req, res);
+        base[0].callback(req, res);
         t.assert.deepStrictEqual(out, ['Base.foo() on Base']);
 
         out.length = 0;
-        child.callback(req, res);
+        child[0].callback(req, res);
         t.assert.deepStrictEqual(out, ['Child.foo()', 'Base.foo() on Child']);
     });
 
-    it('Instantiates abstract classes', (t: it.TestContext) => {
+    it('Returns null when only the base class is decorated', (t: it.TestContext) => {
         const store = new EndpointStore();
-        abstract class Base {
-            abstract value(): string;
-
+        class Base {
             @store.set('get')
-            foo(req: Request, res: Response): void {
-                res.end(this.value());
-            }
+            foo(req: Request, res: Response): void { }
         }
 
         class Child extends Base {
-            value(): string {
-                return 'Child';
-            }
+            override foo(req: Request, res: Response): void { }
         }
 
-        const { req, res } = fakeHttp();
-        const endpoints = store.build();
-        t.assert.strictEqual(endpoints.length, 1);
-        t.assert.throws(() => endpoints[0].callback(req, res), TypeError);
+        t.assert.strictEqual(store.get(Base)?.length, 1);
+        t.assert.strictEqual(store.get(Child), null);
     });
 });

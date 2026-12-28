@@ -1,5 +1,7 @@
-import type { Request, Response } from 'express';
 import type { EndpointMetadata, EndpointResult, Controller, EndpointMethod, EndpointDecorator } from './interfaces/index.js';
+import type { Request, Response } from 'express';
+
+import { InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
 
 export class EndpointStore {
     #store = new Map<new() => object, EndpointMetadata[]>();
@@ -10,31 +12,12 @@ export class EndpointStore {
         return target.constructor.prototype === target;
     }
 
-    build(): EndpointResult[] {
-        return Array
-            .from(this.#store.entries())
-            .map(([ constructor, metadata ]) => metadata
-                .map(({ method, path, key }) => ({
-                    callback(req: Request, res: Response) {
-                        const controller = new constructor() as Controller;
-                        return controller[key](req, res);
-                    },
-                    method,
-                    path
-                }))
-            )
-            .flat();
-    }
-
     set(method: EndpointMethod, path?: string): EndpointDecorator {
         return (target, key) => {
             if (!this.#isInstanceTarget(target)) {
-                throw new TypeError(typeof target === 'function'
-                    ?   `Cannot decorate the static method "${target.name}.${String(key)}" ` +
-                        `as an endpoint: only instance methods are supported.`
-                    :   `Cannot decorate "${String(key)}" as an endpoint: ` +
-                        `the target must be the prototype of a class.`
-                );
+                throw typeof target === 'function'
+                    ?   new StaticEndpointError(target.name, key)
+                    :   new InvalidEndpointTargetError(key);
             }
 
             const endpoints = this.#store.get(target.constructor) ?? [];
@@ -44,5 +27,21 @@ export class EndpointStore {
                 this.#store.set(target.constructor, endpoints);
             }
         };
+    }
+
+    get(constructor: new() => object): EndpointResult[] | null {
+        const metadata = this.#store.get(constructor);
+        if (!metadata) {
+            return null;
+        }
+
+        return metadata.map(({ method, path, key }) => ({
+            callback(req: Request, res: Response) {
+                const controller = new constructor() as Controller;
+                return controller[key](req, res);
+            },
+            method,
+            path
+        }));
     }
 }
