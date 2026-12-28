@@ -1,0 +1,23 @@
+{
+    "compilerOptions": {
+        "target": "es2026",
+        "module": "node20",
+        "moduleResolution": "node16",
+
+        "strict": true,
+        "sourceMap": true,
+        "declaration": true,
+        "isolatedDeclarations": true,
+        "verbatimModuleSyntax": true,
+        "emitDecoratorMetadata": true,
+        "experimentalDecorators": true,
+
+        "outDir": "./dist",
+        "rootDir": "./src",
+
+        "types": [
+            "node",
+            "express"
+        ]
+    }
+}
