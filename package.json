@@ -2,6 +2,12 @@
   "name": "@bleed-believer/espresso",
   "type": "module",
   "version": "0.1.0",
+  "license": "MIT",
+  "description": "Declare Express endpoints with decorators, and group them in nested routers.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bleed-believer/espresso.git"
+  },
   "files": [
     "dist"
   ],
@@ -20,16 +26,17 @@
       "types": "./dist/index.d.ts"
     }
   },
+  "peerDependencies": {
+    "express": "^5.0.0"
+  },
   "devDependencies": {
     "@bleed-believer/cli": "^2.1.0",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "express": "^5.3.0",
     "typescript": "^7.1.2"
   },
   "allowScripts": {
     "@swc/core@1.16.32": true
-  },
-  "dependencies": {
-    "express": "^5.3.0"
   }
 }
