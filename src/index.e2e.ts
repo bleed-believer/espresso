@@ -27,6 +27,7 @@ import { Endpoint, Router, useEspressoRouter } from './index.js';
  *  GET     /safe/keys/master
  *  GET     /safe/keys/:keyId
  *  DELETE  /safe/keys/:keyId
+ *  GET     /pages/*path?
  */
 
 interface Box {
@@ -176,6 +177,21 @@ class TruckController {
 })
 class TruckRouter { }
 
+// Mounted in "/pages" with "strict", so its own path is completely optional
+class PageController {
+    @Endpoint('get', '{*path}')
+    get(req: Request, res: Response): void {
+        res.json(req.params);
+    }
+}
+
+@Router({
+    children: [
+        PageController
+    ]
+})
+class PageRouter { }
+
 // The middlewares that ran in the last request, and the controllers that it created
 let trace: string[] = [];
 
@@ -285,6 +301,7 @@ describe('Warehouse API', () => {
         app.use(useEspressoRouter(LabelRouter));
         app.use(useEspressoRouter(TruckRouter));
         app.use(useEspressoRouter(SafeRouter));
+        app.use('/pages', useEspressoRouter(PageRouter, { strict: true }));
         app.use('/warehouses/:warehouseId', useEspressoRouter(WarehouseEspressoRouter));
         app.use((_: Request, res: Response) => {
             res
@@ -377,6 +394,12 @@ describe('Warehouse API', () => {
     it('Supports an optional group in the path of an endpoint', async (t: it.TestContext) => {
         t.assert.deepStrictEqual(await send('GET', '/trucks'), { status: 200, body: {} });
         t.assert.deepStrictEqual(await send('GET', '/trucks/3'), { status: 200, body: { id: '3' } });
+    });
+
+    it('Supports a completely optional path with "strict"', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/pages'), { status: 200, body: {} });
+        t.assert.deepStrictEqual(await send('GET', '/pages/'), { status: 200, body: {} });
+        t.assert.deepStrictEqual(await send('GET', '/pages/a/b'), { status: 200, body: { path: ['a', 'b'] } });
     });
 
     it('Sends the errors to the error handler', async (t: it.TestContext) => {

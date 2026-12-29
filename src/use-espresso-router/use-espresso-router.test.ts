@@ -190,6 +190,29 @@ describe('useEspressoRouter()', () => {
         t.assert.deepStrictEqual(await send(inject, 'GET', '/users/', options), { next: [undefined] });
     });
 
+    it('Matches the root when the whole path is optional', async (t: it.TestContext) => {
+        const inject = (path: string) => fakeInject({
+            callback: (req, res) => { res.end(JSON.stringify(req.params)); },
+            method: 'get',
+            path
+        });
+
+        for (const strict of [false, true]) {
+            const wildcard = inject('{/*path}');
+            t.assert.deepStrictEqual(await send(wildcard, 'GET', '/', { strict }), { body: '{}' });
+            t.assert.deepStrictEqual(await send(wildcard, 'GET', '/a/b', { strict }), { body: '{"path":["a","b"]}' });
+
+            // Each group still works without the ones before it
+            const groups = inject('{/v:version}{/users}');
+            for (const [ url, body ] of [['/', '{}'], ['/users', '{}'], ['/v1', '{"version":"1"}'], ['/v1/users', '{"version":"1"}']]) {
+                t.assert.deepStrictEqual(await send(groups, 'GET', url, { strict }), { body }, url);
+            }
+        }
+
+        // The slash at the end is still told apart
+        t.assert.deepStrictEqual(await send(inject('{/:id}'), 'GET', '/5/', { strict: true }), { next: [undefined] });
+    });
+
     it('Prints the endpoints only with "verbose"', (t: it.TestContext) => {
         const messages: string[] = [];
         const inject: UseEspressoRouterInject = {
