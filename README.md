@@ -168,13 +168,15 @@ Add CORS before the router too: Express answers the `OPTIONS` requests of the pa
 | `strict`        | `false` | Tells apart `/boxes/` from `/boxes`.                   |
 | `verbose`       | `false` | Prints the endpoints in the console when it's created. |
 
-**Use the same routing settings as your application.** Express doesn't pass them to the routers, and with different ones a request can skip a middleware added by path, like the authentication, and still reach the endpoint:
+**Protect the endpoints with the [middlewares](#middlewares) of their router**, not with ones added by path to the application. Express doesn't pass its routing settings to the routers, so with different ones a request can skip a middleware added by path and still reach the endpoint.
+
+If you need to add one by path, use the same settings in both:
 
 ```ts
 app.enable('case sensitive routing');
 app.enable('strict routing');
 
-app.use('/api', authenticate);
+app.use('/api', rateLimit);
 app.use(useEspressoRouter(ApiRouter, { caseSensitive: true, strict: true }));
 ```
 
