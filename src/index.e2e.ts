@@ -15,6 +15,7 @@ import { Endpoint, Router, useEspressoRouter } from './index.js';
  *
  *  GET     /api/boxes
  *  POST    /api/boxes
+ *  QUERY   /api/boxes
  *  GET     /api/boxes/heaviest
  *  GET     /api/boxes/:id
  *  PATCH   /api/boxes/:id
@@ -73,6 +74,11 @@ class BoxController {
         const box: Box = { id: boxes.length + 1, weight: req.body.weight, palletId: null };
         boxes.push(box);
         res.status(201).json(box);
+    }
+
+    @Endpoint('query')
+    search(req: Request, res: Response): void {
+        res.json(boxes.filter(x => x.weight >= req.body.minWeight));
     }
 
     // Declared before ":id", which would also match this path
@@ -358,6 +364,16 @@ describe('Warehouse API', () => {
         });
 
         t.assert.strictEqual((await send('GET', '/api/boxes/4')).status, 404);
+    });
+
+    it('Searches the boxes with the body of a QUERY request', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('QUERY', '/api/boxes', { minWeight: 5 }), {
+            status: 200,
+            body: [
+                { id: 1, weight: 6.66, palletId: null },
+                { id: 2, weight: 9.99, palletId: 10 }
+            ]
+        });
     });
 
     it('Stores a box in a pallet', async (t: it.TestContext) => {

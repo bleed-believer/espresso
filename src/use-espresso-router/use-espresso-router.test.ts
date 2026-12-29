@@ -48,7 +48,7 @@ describe('useEspressoRouter()', () => {
     });
 
     it('Calls the endpoint of each HTTP method', async (t: it.TestContext) => {
-        const methods: EndpointMethod[] = ['get', 'put', 'post', 'patch', 'delete', 'options'];
+        const methods: EndpointMethod[] = ['get', 'put', 'post', 'patch', 'query', 'delete', 'options'];
         const inject = fakeInject(...methods.map(method => ({
             callback: (_: Request, res: Response) => { res.end(method); },
             path: '/users',

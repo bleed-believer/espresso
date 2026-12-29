@@ -80,7 +80,7 @@ const fakeHttp = () => {
 describe('EndpointStore.set()', () => {
     it('Keeps every HTTP method and path as given', (t: it.TestContext) => {
         const store = new EndpointStore();
-        const methods: EndpointMethod[] = ['get', 'put', 'post', 'patch', 'delete', 'options'];
+        const methods: EndpointMethod[] = ['get', 'put', 'post', 'patch', 'query', 'delete', 'options'];
 
         class Target {
             foo(req: Request, res: Response): void { }

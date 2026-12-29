@@ -4,7 +4,7 @@ import { isEndpointMethod } from './is-endpoint-method.js';
 
 describe('isEndpointMethod()', () => {
     it('Accepts the supported HTTP methods', (t: it.TestContext) => {
-        for (const method of ['get', 'put', 'post', 'patch', 'delete', 'options']) {
+        for (const method of ['get', 'put', 'post', 'patch', 'query', 'delete', 'options']) {
             t.assert.strictEqual(isEndpointMethod(method), true, method);
         }
     });

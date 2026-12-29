@@ -61,7 +61,7 @@ app.listen(8080);
 
 A controller is a class with methods decorated with `@Endpoint(method, path?)` or `@Endpoint(method, options?)`:
 
-- `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'delete'` or `'options'`.
+- `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'query'`, `'delete'` or `'options'`. `'query'` requires Node.js 22.2 or later, or 20.19.3 or later within the version 20.
 - `path` is an Express path. Without it, the endpoint uses the path of its router.
 - `options` is an object with the `path` and the [`middlewares`](#middlewares) of the endpoint, both optional.
 

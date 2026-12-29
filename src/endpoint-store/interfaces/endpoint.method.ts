@@ -3,5 +3,6 @@ export type EndpointMethod =
     'put' |
     'post' |
     'patch' |
+    'query' |
     'delete' |
     'options';

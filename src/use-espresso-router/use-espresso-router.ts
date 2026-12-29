@@ -44,7 +44,8 @@ export function useEspressoRouter(constructor: new() => object, options?: UseEsp
     for (const { method, path = '/', middlewares = [], callback } of endpoints) {
         // With "strict", Express doesn't match "/" with a path like "{/:id}"
         const matched = options?.strict && isOptionalPath(path) ? ['/', path] : path;
-        router[method](matched, ...middlewares, callback);
+        // Express declares "query" as optional, because older versions of Node.js don't parse it
+        router[method]!(matched, ...middlewares, callback);
         if (options?.verbose) {
             // Fits the longest method, so the paths of all the routers are aligned
             injected.log(`${method.toUpperCase().padEnd(8)}${path}`);

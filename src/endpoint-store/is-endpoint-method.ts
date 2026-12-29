@@ -6,6 +6,7 @@ const methods: Record<EndpointMethod, true> = {
     put: true,
     post: true,
     patch: true,
+    query: true,
     delete: true,
     options: true
 };
