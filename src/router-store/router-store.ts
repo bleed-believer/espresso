@@ -3,6 +3,7 @@ import type { EndpointResult } from '../endpoint-store/index.js';
 
 import { RouterWithEndpointsError, InvalidRouterChildError, RepeatedParameterError, CircularRouterError } from './errors/index.js';
 import { findRepeatedParameter } from './find-repeated-parameter.js';
+import { checkMiddlewares } from '../middleware/index.js';
 import { joinPath } from './join-path.js';
 
 export class RouterStore {
@@ -31,7 +32,11 @@ export class RouterStore {
 
         return options.children.flatMap(child => {
             const endpoints =
-                this.#endpointStore.get(child)?.map(x => ({ endpoint: x, paths: [x.path] })) ??
+                this.#endpointStore.get(child)?.map(x => ({
+                    middlewares: x.middlewares ?? [],
+                    endpoint: x,
+                    paths: [x.path]
+                })) ??
                 this.#read(child, routers);
 
             if (!endpoints) {
@@ -39,7 +44,8 @@ export class RouterStore {
                 throw new InvalidRouterChildError(constructor.name, child?.name ?? String(child));
             }
 
-            return endpoints.map(({ endpoint, paths }) => ({
+            return endpoints.map(({ middlewares, endpoint, paths }) => ({
+                middlewares: [ ...options.middlewares ?? [], ...middlewares ],
                 paths: [ options.path, ...paths ],
                 endpoint
             }));
@@ -48,14 +54,14 @@ export class RouterStore {
 
     get(constructor: new() => object): EndpointResult[] | null {
         const endpoints = this.#read(constructor, []);
-        return endpoints && endpoints.map(({ endpoint, paths }) => {
+        return endpoints && endpoints.map(({ middlewares, endpoint, paths }) => {
             const path = joinPath(paths.filter(x => typeof x === 'string'));
             const parameter = findRepeatedParameter(path ?? '');
             if (path !== undefined && parameter !== null) {
                 throw new RepeatedParameterError(parameter, path);
             }
 
-            return { ...endpoint, path };
+            return { ...endpoint, middlewares, path };
         });
     }
 
@@ -66,6 +72,7 @@ export class RouterStore {
                 throw new RouterWithEndpointsError(constructor.name);
             }
 
+            checkMiddlewares(constructor.name, options.middlewares ?? []);
             this.#store.set(constructor, options);
         };
     }

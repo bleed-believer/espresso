@@ -133,6 +133,25 @@ describe('useEspressoRouter()', () => {
         }
     });
 
+    it('Calls the middlewares in order before the endpoint', async (t: it.TestContext) => {
+        const calls: string[] = [];
+        const inject = fakeInject({
+            middlewares: [
+                (_req, _res, next) => { calls.push('first'); next(); },
+                async (_req, _res, next) => { calls.push('second'); next(); }
+            ],
+            callback: (_, res) => { calls.push('endpoint'); res.end('users'); },
+            path: '/users',
+            method: 'get'
+        });
+
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/posts'), { next: [undefined] });
+        t.assert.deepStrictEqual(calls, []);
+
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/users'), { body: 'users' });
+        t.assert.deepStrictEqual(calls, ['first', 'second', 'endpoint']);
+    });
+
     it('Ignores the case and the slash at the end by default', async (t: it.TestContext) => {
         const inject = fakeInject({
             callback: (_, res) => { res.end('users'); },

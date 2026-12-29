@@ -1,9 +1,11 @@
 import type { Request, Response } from 'express';
+import type { ExpressMiddleware } from '../middleware/index.js';
 import type { EndpointMethod } from './interfaces/index.js';
 
 import { describe, it } from 'node:test';
 
 import { ExperimentalDecoratorsError, InvalidEndpointMethodError, InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
+import { InvalidMiddlewareError } from '../middleware/index.js';
 import { EndpointStore } from './endpoint-store.js';
 
 describe('EndpointStore', () => {
@@ -249,6 +251,22 @@ describe('EndpointStore.set()', () => {
         t.assert.strictEqual(store.get(Target), null);
     });
 
+    it('Rejects the invalid middlewares without registering the method', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        class Target {
+            foo(req: Request, res: Response): void { }
+        }
+
+        const missing = undefined as unknown as ExpressMiddleware;
+        const descriptor = Object.getOwnPropertyDescriptor(Target.prototype, 'foo')!;
+        t.assert.throws(
+            () => store.set('get', { middlewares: [missing] })(Target.prototype, 'foo', descriptor),
+            new InvalidMiddlewareError('Target.foo', 0, undefined)
+        );
+
+        t.assert.strictEqual(store.get(Target), null);
+    });
+
     it('Rejects the standard decorators', (t: it.TestContext) => {
         // They're called with the method itself and a context object
         const store = new EndpointStore();
@@ -339,6 +357,21 @@ describe('EndpointStore.get()', () => {
         before.length = 0;
 
         t.assert.deepStrictEqual(store.get(Target)?.map(x => x.path), ['/foo', '/bar']);
+    });
+
+    it('Returns the middlewares in a new array', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        const auth: ExpressMiddleware = (_req, _res, next) => next();
+        class Target {
+            @store.set('get', { path: '/foo', middlewares: [auth] })
+            foo(req: Request, res: Response): void { }
+
+            @store.set('get', '/bar')
+            bar(req: Request, res: Response): void { }
+        }
+
+        store.get(Target)![0].middlewares!.length = 0;
+        t.assert.deepStrictEqual(store.get(Target)?.map(x => x.middlewares), [[auth], []]);
     });
 
     it('Keeps the order in which the methods are declared', (t: it.TestContext) => {

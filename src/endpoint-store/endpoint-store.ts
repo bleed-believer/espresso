@@ -1,7 +1,8 @@
-import type { EndpointMetadata, EndpointResult, Controller, EndpointMethod, EndpointDecorator } from './interfaces/index.js';
+import type { EndpointMetadata, EndpointResult, Controller, EndpointMethod, EndpointOptions, EndpointDecorator } from './interfaces/index.js';
 import type { Request, Response } from 'express';
 
 import { ExperimentalDecoratorsError, InvalidEndpointMethodError, InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
+import { checkMiddlewares } from '../middleware/index.js';
 import { isEndpointMethod } from './is-endpoint-method.js';
 
 export class EndpointStore {
@@ -13,7 +14,11 @@ export class EndpointStore {
         return target.constructor.prototype === target;
     }
 
-    set(method: EndpointMethod, path?: string): EndpointDecorator {
+    set(method: EndpointMethod, pathOrOptions?: string | EndpointOptions): EndpointDecorator {
+        const { path, middlewares = [] } = typeof pathOrOptions === 'string'
+            ?   { path: pathOrOptions }
+            :   pathOrOptions ?? {};
+
         return (target, key) => {
             // The standard decorators send a context object instead of the name of the member
             const context: unknown = key;
@@ -32,8 +37,10 @@ export class EndpointStore {
                 throw new InvalidEndpointMethodError(method, key);
             }
 
+            checkMiddlewares(`${target.constructor.name}.${String(key)}`, middlewares);
+
             const endpoints = this.#store.get(target.constructor) ?? [];
-            endpoints.push({ method, path, key });
+            endpoints.push({ method, path, middlewares, key });
 
             if (!this.#store.get(target.constructor)) {
                 this.#store.set(target.constructor, endpoints);
@@ -47,11 +54,12 @@ export class EndpointStore {
             return null;
         }
 
-        return metadata.map(({ method, path, key }) => ({
+        return metadata.map(({ method, path, middlewares = [], key }) => ({
             callback(req: Request, res: Response) {
                 const controller = new constructor() as Controller;
                 return controller[key](req, res);
             },
+            middlewares: [...middlewares],
             method,
             path
         }));

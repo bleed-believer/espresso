@@ -1,9 +1,11 @@
 import type { EndpointStoreObject, RouterOptions } from './interfaces/index.js';
+import type { ExpressMiddleware } from '../middleware/index.js';
 import type { EndpointResult } from '../endpoint-store/index.js';
 
 import { describe, it } from 'node:test';
 
 import { RouterWithEndpointsError, InvalidRouterChildError, RepeatedParameterError, CircularRouterError } from './errors/index.js';
+import { InvalidMiddlewareError } from '../middleware/index.js';
 import { RouterStore } from './router-store.js';
 
 class Users { }
@@ -29,6 +31,47 @@ describe('RouterStore.set()', () => {
         t.assert.throws(
             () => store.set({ children: [] })(Users),
             new RouterWithEndpointsError('Users')
+        );
+
+        t.assert.strictEqual(store.get(Users), null);
+    });
+});
+
+describe('RouterStore with middlewares', () => {
+    const createMiddleware = (): ExpressMiddleware => (_req, _res, next) => next();
+
+    it('Puts the ones of the outermost router first', (t: it.TestContext) => {
+        const [ api, users, own ] = [createMiddleware(), createMiddleware(), createMiddleware()];
+        const original: EndpointResult = { ...endpoint('/:id'), middlewares: [own] };
+        const store = new RouterStore(fakeEndpointStore(
+            [Users, [original, endpoint()]],
+            [Posts, [endpoint('/posts')]]
+        ));
+
+        @store.set({ path: '/users', middlewares: [users], children: [Users] })
+        class UsersRouter { }
+
+        @store.set({ path: '/api', middlewares: [api], children: [UsersRouter, Posts] })
+        class Api { }
+
+        // Compared by reference, because all of them have the same code
+        const result = store.get(Api)!.map(x => x.middlewares!);
+        const expected = [[api, users, own], [api, users], [api]];
+        t.assert.deepStrictEqual(result.map(x => x.length), [3, 2, 1]);
+        t.assert.ok(result.every((x, i) => x.every((y, j) => y === expected[i][j])));
+
+        // The nested router doesn't keep the ones of its parent
+        t.assert.strictEqual(store.get(UsersRouter)?.[0].middlewares?.length, 2);
+        t.assert.strictEqual(original.middlewares?.length, 1);
+    });
+
+    it('Rejects the invalid ones without registering the router', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore());
+        const missing = undefined as unknown as ExpressMiddleware;
+
+        t.assert.throws(
+            () => store.set({ middlewares: [createMiddleware(), missing], children: [] })(Users),
+            new InvalidMiddlewareError('Users', 1, undefined)
         );
 
         t.assert.strictEqual(store.get(Users), null);

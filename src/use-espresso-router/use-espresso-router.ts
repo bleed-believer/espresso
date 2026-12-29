@@ -1,4 +1,5 @@
-import type { UseEspressoRouterOptions, UseEspressoRouterInject, ExpressMiddleware } from './interfaces/index.js';
+import type { UseEspressoRouterOptions, UseEspressoRouterInject } from './interfaces/index.js';
+import type { ExpressMiddleware } from '../middleware/index.js';
 
 import express from 'express';
 
@@ -39,8 +40,8 @@ export function useEspressoRouter(constructor: new() => object, options?: UseEsp
         strict: options?.strict
     });
 
-    for (const { method, path = '/', callback } of endpoints) {
-        router[method](path, callback);
+    for (const { method, path = '/', middlewares = [], callback } of endpoints) {
+        router[method](path, ...middlewares, callback);
         if (options?.verbose) {
             // Fits the longest method, so the paths of all the routers are aligned
             injected.log(`${method.toUpperCase().padEnd(8)}${path}`);

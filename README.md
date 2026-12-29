@@ -59,10 +59,11 @@ app.listen(8080);
 
 ## Controllers
 
-A controller is a class with methods decorated with `@Endpoint(method, path?)`:
+A controller is a class with methods decorated with `@Endpoint(method, path?)` or `@Endpoint(method, options?)`:
 
 - `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'delete'` or `'options'`.
 - `path` is an Express path. Without it, the endpoint uses the path of its router.
+- `options` is an object with the `path` and the [`middlewares`](#middlewares) of the endpoint, both optional.
 
 The methods can be sync or async, and can omit the parameters they don't use: `list()` and `list(req)` are valid too. They don't receive `next`.
 
@@ -92,17 +93,48 @@ Like in Express, a `get` endpoint also handles the `HEAD` requests of its path: 
 
 ## Routers
 
-`@Router({ path?, children })` groups controllers and other routers, in the order of `children`. A class is either a controller or a router, never both.
+`@Router({ path?, middlewares?, children })` groups controllers and other routers, in the order of `children`. A class is either a controller or a router, never both.
 
 The paths are joined with a single slash, so `boxes`, `/boxes` and `/boxes/` are equivalent. A router without `path` only groups its children.
 
 An optional group can have its slash on any side, or none: `{:lang}`, `{/:lang}` and `{:lang/}` are equivalent when they're a whole segment. With `{:lang}` in a router and `users` in its child, the endpoint handles `/users` and `/es/users`.
 
+## Middlewares
+
+Routers and endpoints accept an array of Express middlewares:
+
+```ts
+class BoxController {
+    @Endpoint('get')
+    list(_: Request, res: Response): void { /* ... */ }
+
+    @Endpoint('delete', { path: ':id', middlewares: [isAdmin] })
+    remove(req: Request, res: Response): void { /* ... */ }
+}
+
+@Router({ path: 'boxes', middlewares: [authenticate], children: [BoxController] })
+class BoxRouter { }
+
+// GET /boxes        -> authenticate, list
+// DELETE /boxes/:id -> authenticate, isAdmin, remove
+```
+
+The ones of the routers run first, from the outermost to the innermost, and then the ones of the endpoint. The controller is created only if all of them call `next()`. To add a middleware to a whole controller, add it to its router.
+
+They run as part of each endpoint, unlike the ones added with `router.use()` in Express:
+
+- They only run when an endpoint matches the request. An unknown path inside of a router with `authenticate` continues to the application, so it usually ends in a 404 instead of a 401.
+- They receive all the parameters in `req.params`, including the ones of the endpoint.
+- `next('route')` continues with the next endpoint that matches, which runs the middlewares of its routers again.
+- They don't run in the `OPTIONS` requests that Express answers by itself, so add CORS to the application.
+
+Their errors go to the [error handlers of the application](#errors-in-the-endpoints), like the ones of the endpoints. An error handler, with its 4 parameters, isn't a valid middleware here.
+
 ## Using a router
 
 `useEspressoRouter(RouterClass, options?)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
 
-Body parsers, authentication and any other middleware are added to the application as usual, before the router:
+The middlewares for the whole application, like the body parsers, are added as usual, before the router:
 
 ```ts
 app.use(express.json());
@@ -174,6 +206,7 @@ An invalid declaration fails when your application starts, not when a request ar
 | `StaticEndpointError`         | `@Endpoint()`         | The method is static.                                          |
 | `InvalidEndpointTargetError`  | `@Endpoint()`         | The target isn't the prototype of a class.                     |
 | `InvalidEndpointMethodError`  | `@Endpoint()`         | The HTTP method isn't supported, or isn't in lowercase.        |
+| `InvalidMiddlewareError`      | Both decorators       | A middleware isn't a function, or it's an error handler.       |
 | `RouterWithEndpointsError`    | `@Router()`           | The class already has endpoints.                               |
 | `InvalidRouterChildError`     | `useEspressoRouter()` | A child is neither a router nor a controller with endpoints.   |
 | `CircularRouterError`         | `useEspressoRouter()` | A router contains itself, directly or through its children.    |
@@ -185,10 +218,11 @@ An invalid declaration fails when your application starts, not when a request ar
 | Type                       | Description                                       |
 | -------------------------- | ------------------------------------------------- |
 | `EndpointMethod`           | The HTTP methods that `@Endpoint()` accepts.      |
+| `EndpointOptions`          | The options of `@Endpoint()`.                     |
 | `EndpointDecorator`        | The decorator returned by `Endpoint()`.           |
 | `RouterOptions`            | The options of `@Router()`.                       |
 | `RouterDecorator`          | The decorator returned by `Router()`.             |
-| `ExpressMiddleware`        | The middleware returned by `useEspressoRouter()`. |
+| `ExpressMiddleware`        | A middleware, like the one of a router.           |
 | `UseEspressoRouterOptions` | The options of `useEspressoRouter()`.             |
 
 ## License
