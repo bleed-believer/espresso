@@ -21,6 +21,8 @@ import { Endpoint, Router, useRouter } from './index.js';
  *  GET     /api/pallets/:palletId/boxes
  *  PUT     /api/pallets/:palletId/boxes/:boxId
  *  GET     /warehouses/:warehouseId/docks/:dockId
+ *  GET     /labels/:lang?/:id
+ *  GET     /trucks/:id?
  */
 
 interface Box {
@@ -140,6 +142,36 @@ class PalletRouter { }
 })
 class ApiRouter { }
 
+class LabelController {
+    @Endpoint('get', ':id')
+    get(req: Request, res: Response): void {
+        res.json(req.params);
+    }
+}
+
+@Router({
+    path: 'labels{/:lang/}',
+    children: [
+        LabelController
+    ]
+})
+class LabelRouter { }
+
+class TruckController {
+    @Endpoint('get', '{:id}')
+    get(req: Request, res: Response): void {
+        res.json(req.params);
+    }
+}
+
+@Router({
+    path: 'trucks',
+    children: [
+        TruckController
+    ]
+})
+class TruckRouter { }
+
 // Mounted in a path with parameters
 @Router({
     path: 'docks',
@@ -175,6 +207,8 @@ describe('Warehouse API', () => {
         const app = express();
         app.use(express.json());
         app.use(useRouter(ApiRouter));
+        app.use(useRouter(LabelRouter));
+        app.use(useRouter(TruckRouter));
         app.use('/warehouses/:warehouseId', useRouter(WarehouseRouter));
         app.use((_: Request, res: Response) => {
             res
@@ -250,6 +284,23 @@ describe('Warehouse API', () => {
             status: 200,
             body: { warehouseId: '7', dockId: '2' }
         });
+    });
+
+    it('Supports an optional group in the path of a router', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/labels/1'), {
+            status: 200,
+            body: { id: '1' }
+        });
+
+        t.assert.deepStrictEqual(await send('GET', '/labels/es/1'), {
+            status: 200,
+            body: { lang: 'es', id: '1' }
+        });
+    });
+
+    it('Supports an optional group in the path of an endpoint', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/trucks'), { status: 200, body: {} });
+        t.assert.deepStrictEqual(await send('GET', '/trucks/3'), { status: 200, body: { id: '3' } });
     });
 
     it('Sends the errors to the error handler', async (t: it.TestContext) => {

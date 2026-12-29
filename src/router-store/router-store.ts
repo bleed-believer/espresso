@@ -1,4 +1,4 @@
-import type { EndpointStoreObject, RouterOptions, RouterDecorator } from './interfaces/index.js';
+import type { EndpointStoreObject, FlatEndpoint, RouterOptions, RouterDecorator } from './interfaces/index.js';
 import type { EndpointResult } from '../endpoint-store/index.js';
 
 import { RouterWithEndpointsError, InvalidRouterChildError, CircularRouterError } from './errors/index.js';
@@ -16,34 +16,41 @@ export class RouterStore {
     #read(
         constructor: new() => object,
         parents: (new() => object)[]
-    ): EndpointResult[] | null {
+    ): FlatEndpoint[] | null {
         const options = this.#store.get(constructor);
         if (!options) {
             return null;
         }
 
-        const routers = [...parents, constructor];
+        const routers = [ ...parents, constructor ];
         const index = parents.indexOf(constructor);
         if (index >= 0) {
             throw new CircularRouterError(routers.slice(index).map(x => x.name));
         }
 
         return options.children.flatMap(child => {
-            const endpoints = this.#endpointStore.get(child) ?? this.#read(child, routers);
+            const endpoints =
+                this.#endpointStore.get(child)?.map(x => ({ endpoint: x, paths: [x.path] })) ??
+                this.#read(child, routers);
+
             if (!endpoints) {
                 // A circular import can leave an undefined child
                 throw new InvalidRouterChildError(constructor.name, child?.name ?? String(child));
             }
 
-            return endpoints.map(endpoint => ({
-                ...endpoint,
-                path: joinPath(options.path, endpoint.path)
+            return endpoints.map(({ endpoint, paths }) => ({
+                paths: [ options.path, ...paths ],
+                endpoint
             }));
         });
     }
 
     get(constructor: new() => object): EndpointResult[] | null {
-        return this.#read(constructor, []);
+        const endpoints = this.#read(constructor, []);
+        return endpoints && endpoints.map(({ endpoint, paths }) => ({
+            ...endpoint,
+            path: joinPath(paths.filter(x => typeof x === 'string'))
+        }));
     }
 
     set(options: RouterOptions): RouterDecorator {

@@ -96,6 +96,37 @@ describe('RouterStore.get()', () => {
         t.assert.deepStrictEqual(store.get(UsersRouter)?.map(x => x.path), ['/users/:id']);
     });
 
+    it('Joins the optional groups of the nested routers', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint(), endpoint('{:id}')]]));
+
+        @store.set({ path: 'users', children: [Users] })
+        class UsersRouter { }
+
+        // The slashes on both sides of the group aren't repeated
+        @store.set({ path: '{/:lang/}', children: [UsersRouter] })
+        class Lang { }
+
+        @store.set({ path: 'api', children: [Lang] })
+        class Api { }
+
+        t.assert.deepStrictEqual(
+            store.get(Api)?.map(x => x.path),
+            ['/api{/:lang}/users', '/api{/:lang}/users{/:id}']
+        );
+    });
+
+    it('Tells apart the root path from no path at all', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore([Users, [endpoint(), endpoint('/')]]));
+
+        @store.set({ children: [Users] })
+        class V1 { }
+
+        @store.set({ children: [V1] })
+        class Api { }
+
+        t.assert.deepStrictEqual(store.get(Api)?.map(x => x.path), [undefined, '/']);
+    });
+
     it('Supports the same child in several routers', (t: it.TestContext) => {
         const store = new RouterStore(fakeEndpointStore([Users, [endpoint('/users')]]));
 

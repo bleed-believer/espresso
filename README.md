@@ -92,6 +92,8 @@ class BoxController {
 
 The paths are joined with a single slash, so `boxes`, `/boxes` and `/boxes/` are equivalent. A router without `path` only groups its children.
 
+An optional group can have its slash on any side, or none: `{:lang}`, `{/:lang}` and `{:lang/}` are equivalent when they're a whole segment. With `{:lang}` in a router and `users` in its child, the endpoint handles `/users` and `/es/users`.
+
 ## Using a router
 
 `useRouter(RouterClass)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
