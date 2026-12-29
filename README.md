@@ -61,7 +61,7 @@ app.listen(8080);
 
 A controller is a class with methods decorated with `@Endpoint(method, path?)` or `@Endpoint(method, options?)`:
 
-- `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'query'`, `'delete'` or `'options'`. `'query'` requires Node.js 22.2 or later, or 20.19.3 or later within the version 20.
+- `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'query'`, `'delete'` or `'options'`. See [`QUERY` requests](#query-requests) before using `'query'`.
 - `path` is an Express path. Without it, the endpoint uses the path of its router.
 - `options` is an object with the `path` and the [`middlewares`](#middlewares) of the endpoint, both optional.
 
@@ -90,6 +90,33 @@ class BoxController {
 ### `HEAD` requests
 
 Like in Express, a `get` endpoint also handles the `HEAD` requests of its path: the method runs completely, and only the body of the response is discarded. Avoid side effects in the `get` endpoints, and include `HEAD` in any middleware that checks `req.method`.
+
+### `QUERY` requests
+
+`QUERY` is a safe method like `GET`, but with a body. It suits the searches whose filters don't fit well in the URL:
+
+```ts
+class BoxController {
+    @Endpoint('query')
+    search(req: Request, res: Response): void {
+        const { minWeight } = req.body;
+        /* ... */
+    }
+}
+```
+
+```ts
+await fetch('/api/boxes', {
+    method: 'QUERY',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ minWeight: 5 })
+});
+```
+
+- It requires Node.js 22.2 or later, or 20.19.3 or later within the version 20. In other versions, `useEspressoRouter()` throws a `TypeError`.
+- Add a body parser, like `express.json()`, [before the router](#using-a-router). Without it, `req.body` is `undefined`.
+- Write the method in uppercase in `fetch`, which doesn't convert `'query'`.
+- From another origin, browsers always send a CORS preflight request first, so include `QUERY` in the allowed methods.
 
 ## Routers
 
