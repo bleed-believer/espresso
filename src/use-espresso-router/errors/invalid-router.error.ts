@@ -1,4 +1,4 @@
-/** Thrown by `useRouter` when the class isn't decorated as a router. */
+/** Thrown by `useEspressoRouter` when the class isn't decorated as a router. */
 export class InvalidRouterError extends Error {
     /** The name of the class. */
     readonly className: string;

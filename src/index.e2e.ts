@@ -7,7 +7,7 @@ import { setTimeout } from 'node:timers/promises';
 import { once } from 'node:events';
 import express from 'express';
 
-import { Endpoint, Router, useRouter } from './index.js';
+import { Endpoint, Router, useEspressoRouter } from './index.js';
 
 /*
  * A warehouse with boxes, which can be stored in pallets:
@@ -179,7 +179,7 @@ class TruckRouter { }
         DockController
     ]
 })
-class WarehouseRouter { }
+class WarehouseEspressoRouter { }
 
 describe('Warehouse API', () => {
     let server: Server;
@@ -206,10 +206,10 @@ describe('Warehouse API', () => {
 
         const app = express();
         app.use(express.json());
-        app.use(useRouter(ApiRouter));
-        app.use(useRouter(LabelRouter));
-        app.use(useRouter(TruckRouter));
-        app.use('/warehouses/:warehouseId', useRouter(WarehouseRouter));
+        app.use(useEspressoRouter(ApiRouter));
+        app.use(useEspressoRouter(LabelRouter));
+        app.use(useEspressoRouter(TruckRouter));
+        app.use('/warehouses/:warehouseId', useEspressoRouter(WarehouseEspressoRouter));
         app.use((_: Request, res: Response) => {
             res
                 .status(404)

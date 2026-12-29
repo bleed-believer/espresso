@@ -2,7 +2,7 @@
 
 Declare [Express](https://expressjs.com) endpoints with decorators, and group them in routers.
 
-- **It's still Express:** the endpoints receive the `req` and `res` of Express, and `useRouter` returns a middleware for your own application.
+- **It's still Express:** the endpoints receive the `req` and `res` of Express, and `useEspressoRouter` returns a middleware for your own application.
 - **A new controller per request:** the state kept in `this` is never shared between requests.
 - **Nested routers:** a router can contain controllers and other routers, and adds its path to all of them.
 
@@ -28,7 +28,7 @@ Requires Express 5 and ESM (the package has no CommonJS build). It uses TypeScri
 ```ts
 import type { Request, Response } from 'express';
 
-import { Endpoint, Router, useRouter } from '@bleed-believer/espresso';
+import { Endpoint, Router, useEspressoRouter } from '@bleed-believer/espresso';
 import express from 'express';
 
 class BoxController {
@@ -50,7 +50,7 @@ class BoxRouter { }
 class ApiRouter { }
 
 const app = express();
-app.use(useRouter(ApiRouter));
+app.use(useEspressoRouter(ApiRouter));
 app.listen(8080);
 
 // GET /api/boxes
@@ -96,13 +96,13 @@ An optional group can have its slash on any side, or none: `{:lang}`, `{/:lang}`
 
 ## Using a router
 
-`useRouter(RouterClass)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
+`useEspressoRouter(RouterClass)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
 
 Body parsers, authentication and any other middleware are added to the application as usual, before the router:
 
 ```ts
 app.use(express.json());
-app.use(useRouter(ApiRouter));
+app.use(useEspressoRouter(ApiRouter));
 ```
 
 Add CORS before the router too: Express answers the `OPTIONS` requests of the paths that have an endpoint, so they never reach a middleware added after it.
@@ -112,7 +112,7 @@ Add CORS before the router too: Express answers the `OPTIONS` requests of the pa
 The endpoints also receive the parameters of the path where the router is mounted:
 
 ```ts
-app.use('/tenants/:tenantId', useRouter(BoxRouter));
+app.use('/tenants/:tenantId', useEspressoRouter(BoxRouter));
 
 // GET /tenants/7/boxes/1 -> req.params is { tenantId: '7', id: '1' }
 ```
@@ -124,7 +124,7 @@ When both paths use the same name, the parameter of the endpoint wins.
 The errors thrown by an endpoint, rejected promises included, go to the error handlers of the application:
 
 ```ts
-app.use(useRouter(ApiRouter));
+app.use(useEspressoRouter(ApiRouter));
 app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     console.error(error);
     res.status(500).json({ error: 'Internal server error' });
@@ -137,26 +137,26 @@ Avoid sending `error.message` for unexpected errors, because it can reveal inter
 
 An invalid declaration fails when your application starts, not when a request arrives:
 
-| Error                         | Thrown by     | Situation                                                      |
-| ----------------------------- | ------------- | -------------------------------------------------------------- |
-| `ExperimentalDecoratorsError` | `@Endpoint()` | `experimentalDecorators` isn't enabled in the `tsconfig.json`. |
-| `StaticEndpointError`         | `@Endpoint()` | The method is static.                                          |
-| `InvalidEndpointTargetError`  | `@Endpoint()` | The target isn't the prototype of a class.                     |
-| `InvalidEndpointMethodError`  | `@Endpoint()` | The HTTP method isn't supported, or isn't in lowercase.        |
-| `RouterWithEndpointsError`    | `@Router()`   | The class already has endpoints.                               |
-| `InvalidRouterChildError`     | `useRouter()` | A child is neither a router nor a controller with endpoints.   |
-| `CircularRouterError`         | `useRouter()` | A router contains itself, directly or through its children.    |
-| `InvalidRouterError`          | `useRouter()` | The class isn't decorated with `@Router()`.                    |
+| Error                         | Thrown by             | Situation                                                      |
+| ----------------------------- | --------------------- | -------------------------------------------------------------- |
+| `ExperimentalDecoratorsError` | `@Endpoint()`         | `experimentalDecorators` isn't enabled in the `tsconfig.json`. |
+| `StaticEndpointError`         | `@Endpoint()`         | The method is static.                                          |
+| `InvalidEndpointTargetError`  | `@Endpoint()`         | The target isn't the prototype of a class.                     |
+| `InvalidEndpointMethodError`  | `@Endpoint()`         | The HTTP method isn't supported, or isn't in lowercase.        |
+| `RouterWithEndpointsError`    | `@Router()`           | The class already has endpoints.                               |
+| `InvalidRouterChildError`     | `useEspressoRouter()` | A child is neither a router nor a controller with endpoints.   |
+| `CircularRouterError`         | `useEspressoRouter()` | A router contains itself, directly or through its children.    |
+| `InvalidRouterError`          | `useEspressoRouter()` | The class isn't decorated with `@Router()`.                    |
 
 ## Exported types
 
-| Type                | Description                                    |
-| ------------------- | ---------------------------------------------- |
-| `EndpointMethod`    | The HTTP methods that `@Endpoint()` accepts.   |
-| `EndpointDecorator` | The decorator returned by `Endpoint()`.        |
-| `RouterOptions`     | The options of `@Router()`.                    |
-| `RouterDecorator`   | The decorator returned by `Router()`.          |
-| `ExpressMiddleware` | The middleware returned by `useRouter()`.      |
+| Type                | Description                                       |
+| ------------------- | ------------------------------------------------- |
+| `EndpointMethod`    | The HTTP methods that `@Endpoint()` accepts.      |
+| `EndpointDecorator` | The decorator returned by `Endpoint()`.           |
+| `RouterOptions`     | The options of `@Router()`.                       |
+| `RouterDecorator`   | The decorator returned by `Router()`.             |
+| `ExpressMiddleware` | The middleware returned by `useEspressoRouter()`. |
 
 ## License
 

@@ -1,5 +1,5 @@
 import type { RouterStore } from '../../router-store/index.js';
 
-export interface UseRouterInject {
+export interface UseEspressoRouterInject {
     routerStore?:   Pick<RouterStore,   'get'>;
 }

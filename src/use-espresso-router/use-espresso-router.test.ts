@@ -1,50 +1,50 @@
 import type { Request, Response } from 'express';
 import type { EndpointMethod, EndpointResult } from '../endpoint-store/index.js';
-import type { UseRouterInject } from './interfaces/index.js';
+import type { UseEspressoRouterInject } from './interfaces/index.js';
 
 import { describe, it } from 'node:test';
 
 import { InvalidRouterError } from './errors/index.js';
-import { useRouter } from './use-router.js';
+import { useEspressoRouter } from './use-espresso-router.js';
 import { Router } from '../decorators.js';
 
 class Api { }
 
-const fakeInject = (...endpoints: EndpointResult[]): UseRouterInject => ({
+const fakeInject = (...endpoints: EndpointResult[]): UseEspressoRouterInject => ({
     routerStore: { get: x => x === Api ? endpoints : null }
 });
 
 /** Sends a request without a server. Resolves with what the endpoint or `next` received. */
-const send = (inject: UseRouterInject, method: string, url: string) => {
+const send = (inject: UseEspressoRouterInject, method: string, url: string) => {
     return new Promise<{ body?: string; next?: unknown[] }>(resolve => {
         const req = { method, url } as Request;
         const res = { end: (body: string) => resolve({ body }) } as Response;
-        useRouter(Api, inject)(req, res, (...next: unknown[]) => resolve({ next }));
+        useEspressoRouter(Api, inject)(req, res, (...next: unknown[]) => resolve({ next }));
     });
 };
 
-describe('useRouter()', () => {
+describe('useEspressoRouter()', () => {
     it('Rejects a class that is not a router', (t: it.TestContext) => {
         class Other { }
 
-        t.assert.throws(() => useRouter(Other, fakeInject()), new InvalidRouterError('Other'));
+        t.assert.throws(() => useEspressoRouter(Other, fakeInject()), new InvalidRouterError('Other'));
     });
 
     it('Uses the routers of the decorators by default', (t: it.TestContext) => {
         @Router({ path: '/api', children: [] })
         class Decorated { }
 
-        t.assert.doesNotThrow(() => useRouter(Decorated));
-        t.assert.throws(() => useRouter(Api), new InvalidRouterError('Api'));
+        t.assert.doesNotThrow(() => useEspressoRouter(Decorated));
+        t.assert.throws(() => useEspressoRouter(Api), new InvalidRouterError('Api'));
     });
 
     it('Propagates the errors of the store', (t: it.TestContext) => {
         const error = new Error('failed');
-        const inject: UseRouterInject = {
+        const inject: UseEspressoRouterInject = {
             routerStore: { get() { throw error; } }
         };
 
-        t.assert.throws(() => useRouter(Api, inject), error);
+        t.assert.throws(() => useEspressoRouter(Api, inject), error);
     });
 
     it('Calls the endpoint of each HTTP method', async (t: it.TestContext) => {
@@ -82,7 +82,7 @@ describe('useRouter()', () => {
         // Express fills "params" with the ones of the mount path before calling the middleware
         for (const params of [{ tenantId: '7' }, { tenantId: '7', id: '1' }]) {
             const req = { method: 'GET', url: '/users/5', params } as unknown as Request;
-            useRouter(Api, inject)(req, {} as Response, () => { });
+            useEspressoRouter(Api, inject)(req, {} as Response, () => { });
         }
 
         // With the same name, the parameter of the endpoint wins

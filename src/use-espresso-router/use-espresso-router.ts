@@ -1,4 +1,4 @@
-import type { ExpressMiddleware, UseRouterInject } from './interfaces/index.js';
+import type { ExpressMiddleware, UseEspressoRouterInject } from './interfaces/index.js';
 
 import express from 'express';
 
@@ -11,18 +11,18 @@ import { routerStore } from '../decorators.js';
  * The endpoints also receive the parameters of the path where the middleware is mounted.
  * @param constructor The class decorated with `@Router()`.
  */
-export function useRouter(constructor: new() => object): ExpressMiddleware;
+export function useEspressoRouter(constructor: new() => object): ExpressMiddleware;
 
 /**
  * @internal
  */
-export function useRouter(constructor: new() => object, inject: UseRouterInject): ExpressMiddleware;
+export function useEspressoRouter(constructor: new() => object, inject: UseEspressoRouterInject): ExpressMiddleware;
 
 /**
  * @internal
  */
-export function useRouter(constructor: new() => object, inject?: UseRouterInject): ExpressMiddleware {
-    const injected: Required<UseRouterInject> = {
+export function useEspressoRouter(constructor: new() => object, inject?: UseEspressoRouterInject): ExpressMiddleware {
+    const injected: Required<UseEspressoRouterInject> = {
         routerStore:    inject?.routerStore ?? routerStore
     };
 
