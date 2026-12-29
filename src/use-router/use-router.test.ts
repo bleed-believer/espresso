@@ -71,6 +71,27 @@ describe('useRouter()', () => {
         t.assert.deepStrictEqual(await send(inject, 'GET', '/users/5'), { body: '5' });
     });
 
+    it('Keeps the parameters of the path where it is mounted', (t: it.TestContext) => {
+        const received: object[] = [];
+        const inject = fakeInject({
+            callback: req => { received.push({ ...req.params }); },
+            path: '/users/:id',
+            method: 'get'
+        });
+
+        // Express fills "params" with the ones of the mount path before calling the middleware
+        for (const params of [{ tenantId: '7' }, { tenantId: '7', id: '1' }]) {
+            const req = { method: 'GET', url: '/users/5', params } as unknown as Request;
+            useRouter(Api, inject)(req, {} as Response, () => { });
+        }
+
+        // With the same name, the parameter of the endpoint wins
+        t.assert.deepStrictEqual(received, [
+            { tenantId: '7', id: '5' },
+            { tenantId: '7', id: '5' }
+        ]);
+    });
+
     it('Uses the root path when the endpoint has no path', async (t: it.TestContext) => {
         const inject = fakeInject({
             callback: (_, res) => { res.end('root'); },

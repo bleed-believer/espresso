@@ -3,7 +3,7 @@ import type { EndpointMethod } from './interfaces/index.js';
 
 import { describe, it } from 'node:test';
 
-import { InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
+import { ExperimentalDecoratorsError, InvalidEndpointMethodError, InvalidEndpointTargetError, StaticEndpointError } from './errors/index.js';
 import { EndpointStore } from './endpoint-store.js';
 
 describe('EndpointStore', () => {
@@ -230,6 +230,34 @@ describe('EndpointStore.set()', () => {
         t.assert.throws(() => store.set('get')(new Target(), 'foo', descriptor), error);
         t.assert.strictEqual(store.get(Target), null);
         t.assert.strictEqual(store.get(Object), null);
+    });
+
+    it('Rejects the HTTP methods that are not supported', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        class Target {
+            foo(req: Request, res: Response): void { }
+        }
+
+        const descriptor = Object.getOwnPropertyDescriptor(Target.prototype, 'foo')!;
+        for (const method of ['GET', 'use']) {
+            t.assert.throws(
+                () => store.set(method as EndpointMethod)(Target.prototype, 'foo', descriptor),
+                new InvalidEndpointMethodError(method, 'foo')
+            );
+        }
+
+        t.assert.strictEqual(store.get(Target), null);
+    });
+
+    it('Rejects the standard decorators', (t: it.TestContext) => {
+        // They're called with the method itself and a context object
+        const store = new EndpointStore();
+        const decorate = store.set('get') as unknown as (value: Function, context: object) => void;
+
+        t.assert.throws(
+            () => decorate(function foo() { }, { kind: 'method', name: 'foo', static: false }),
+            new ExperimentalDecoratorsError('foo')
+        );
     });
 
     it('Accepts methods with fewer parameters', (t: it.TestContext) => {

@@ -8,6 +8,7 @@ import { routerStore } from '../decorators.js';
 /**
  * Creates an Express middleware with all the endpoints of a router. The errors of the
  * endpoints, rejected promises included, go to the error handlers of the application.
+ * The endpoints also receive the parameters of the path where the middleware is mounted.
  * @param constructor The class decorated with `@Router()`.
  */
 export function useRouter(constructor: new() => object): ExpressMiddleware;
@@ -30,7 +31,7 @@ export function useRouter(constructor: new() => object, inject?: UseRouterInject
         throw new InvalidRouterError(constructor.name);
     }
 
-    const router = express.Router();
+    const router = express.Router({ mergeParams: true });
     for (const { method, path, callback } of endpoints) {
         router[method](path ?? '/', callback);
     }

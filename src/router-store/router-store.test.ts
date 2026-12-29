@@ -1,9 +1,9 @@
-import type { EndpointStoreObject } from './interfaces/index.js';
+import type { EndpointStoreObject, RouterOptions } from './interfaces/index.js';
 import type { EndpointResult } from '../endpoint-store/index.js';
 
 import { describe, it } from 'node:test';
 
-import { RouterWithEndpointsError, InvalidRouterChildError } from './errors/index.js';
+import { RouterWithEndpointsError, InvalidRouterChildError, CircularRouterError } from './errors/index.js';
 import { RouterStore } from './router-store.js';
 
 class Users { }
@@ -134,6 +134,37 @@ describe('RouterStore.get()', () => {
         class Api { }
 
         t.assert.throws(() => store.get(Api), new InvalidRouterChildError('V1', 'Posts'));
+    });
+
+    it('Rejects a child that is not defined', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore());
+        const missing = undefined as unknown as new() => object;
+
+        @store.set({ children: [missing] })
+        class Api { }
+
+        t.assert.throws(() => store.get(Api), new InvalidRouterChildError('Api', 'undefined'));
+    });
+
+    it('Rejects a router that contains itself', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore());
+        const options: RouterOptions = { children: [] };
+
+        @store.set(options)
+        class V1 { }
+
+        @store.set({ children: [V1] })
+        class V2 { }
+
+        @store.set({ children: [V2] })
+        class Api { }
+
+        options.children.push(V1);
+        t.assert.throws(() => store.get(V1), new CircularRouterError(['V1', 'V1']));
+
+        // "Api" only leads to the cycle, so it isn't part of it
+        options.children = [V2];
+        t.assert.throws(() => store.get(Api), new CircularRouterError(['V2', 'V1', 'V2']));
     });
 
     it('Does not share routers between stores', (t: it.TestContext) => {

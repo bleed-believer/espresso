@@ -103,6 +103,20 @@ app.use(express.json());
 app.use(useRouter(ApiRouter));
 ```
 
+Add CORS before the router too: Express answers the `OPTIONS` requests of the paths that have an endpoint, so they never reach a middleware added after it.
+
+### Parameters in the mount path
+
+The endpoints also receive the parameters of the path where the router is mounted:
+
+```ts
+app.use('/tenants/:tenantId', useRouter(BoxRouter));
+
+// GET /tenants/7/boxes/1 -> req.params is { tenantId: '7', id: '1' }
+```
+
+When both paths use the same name, the parameter of the endpoint wins.
+
 ### Errors in the endpoints
 
 The errors thrown by an endpoint, rejected promises included, go to the error handlers of the application:
@@ -110,21 +124,27 @@ The errors thrown by an endpoint, rejected promises included, go to the error ha
 ```ts
 app.use(useRouter(ApiRouter));
 app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
-    res.status(500).json({ error: error.message });
+    console.error(error);
+    res.status(500).json({ error: 'Internal server error' });
 });
 ```
+
+Avoid sending `error.message` for unexpected errors, because it can reveal internal details.
 
 ## Configuration errors
 
 An invalid declaration fails when your application starts, not when a request arrives:
 
-| Error                        | Thrown by     | Situation                                                          |
-| ---------------------------- | ------------- | ------------------------------------------------------------------ |
-| `StaticEndpointError`        | `@Endpoint()` | The method is static.                                              |
-| `InvalidEndpointTargetError` | `@Endpoint()` | The target isn't the prototype of a class.                         |
-| `RouterWithEndpointsError`   | `@Router()`   | The class already has endpoints.                                   |
-| `InvalidRouterChildError`    | `useRouter()` | A child is neither a router nor a controller with endpoints.       |
-| `InvalidRouterError`         | `useRouter()` | The class isn't decorated with `@Router()`.                        |
+| Error                         | Thrown by     | Situation                                                      |
+| ----------------------------- | ------------- | -------------------------------------------------------------- |
+| `ExperimentalDecoratorsError` | `@Endpoint()` | `experimentalDecorators` isn't enabled in the `tsconfig.json`. |
+| `StaticEndpointError`         | `@Endpoint()` | The method is static.                                          |
+| `InvalidEndpointTargetError`  | `@Endpoint()` | The target isn't the prototype of a class.                     |
+| `InvalidEndpointMethodError`  | `@Endpoint()` | The HTTP method isn't supported, or isn't in lowercase.        |
+| `RouterWithEndpointsError`    | `@Router()`   | The class already has endpoints.                               |
+| `InvalidRouterChildError`     | `useRouter()` | A child is neither a router nor a controller with endpoints.   |
+| `CircularRouterError`         | `useRouter()` | A router contains itself, directly or through its children.    |
+| `InvalidRouterError`          | `useRouter()` | The class isn't decorated with `@Router()`.                    |
 
 ## Exported types
 

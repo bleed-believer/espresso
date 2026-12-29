@@ -20,6 +20,7 @@ import { Endpoint, Router, useRouter } from './index.js';
  *  DELETE  /api/boxes/:id
  *  GET     /api/pallets/:palletId/boxes
  *  PUT     /api/pallets/:palletId/boxes/:boxId
+ *  GET     /warehouses/:warehouseId/docks/:dockId
  */
 
 interface Box {
@@ -107,6 +108,13 @@ class PalletController {
     }
 }
 
+class DockController {
+    @Endpoint('get', ':dockId')
+    get(req: Request, res: Response): void {
+        res.json(req.params);
+    }
+}
+
 @Router({
     path: 'boxes',
     children: [
@@ -131,6 +139,15 @@ class PalletRouter { }
     ]
 })
 class ApiRouter { }
+
+// Mounted in a path with parameters
+@Router({
+    path: 'docks',
+    children: [
+        DockController
+    ]
+})
+class WarehouseRouter { }
 
 describe('Warehouse API', () => {
     let server: Server;
@@ -158,6 +175,7 @@ describe('Warehouse API', () => {
         const app = express();
         app.use(express.json());
         app.use(useRouter(ApiRouter));
+        app.use('/warehouses/:warehouseId', useRouter(WarehouseRouter));
         app.use((_: Request, res: Response) => {
             res
                 .status(404)
@@ -224,6 +242,13 @@ describe('Warehouse API', () => {
         t.assert.deepStrictEqual(await send('GET', '/api/pallets/20/boxes'), {
             status: 200,
             body: [{ id: 1, weight: 6.66, palletId: 20 }]
+        });
+    });
+
+    it('Receives the parameters of the path where the router is mounted', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/warehouses/7/docks/2'), {
+            status: 200,
+            body: { warehouseId: '7', dockId: '2' }
         });
     });
 

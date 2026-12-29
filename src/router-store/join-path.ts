@@ -11,9 +11,12 @@ export function joinPath(...paths: (string | undefined)[]): string | undefined {
     const joined = defined
         .map(x => x.replace(/^\/+|\/+$/g, ''))
         .filter(x => x.length > 0)
-        // An optional group of Express already has its own slash: "/users" + "{/:id}"
-        .map(x => x.startsWith('{/') ? x : `/${x}`)
-        .join('');
+        .reduce((parent, child) => {
+            // An optional group of Express can already have the slash that separates the paths:
+            // "/users" + "{/:id}", or "/{:lang/}" + "users"
+            const hasSlash = /^\{+\//.test(child) || /\/\{+[^{}/][^{}]*\/\}+$/.test(parent);
+            return hasSlash ? `${parent}${child}` : `${parent}/${child}`;
+        }, '');
 
     return joined || '/';
 }

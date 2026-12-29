@@ -29,4 +29,22 @@ describe('joinPath()', () => {
         t.assert.strictEqual(joinPath('/users', '{/:id}'), '/users{/:id}');
         t.assert.strictEqual(joinPath('/files', '/*path'), '/files/*path');
     });
+
+    it('Does not repeat the slash of an optional group', (t: it.TestContext) => {
+        // At the start of the child
+        t.assert.strictEqual(joinPath('users', '{{/:id}}'), '/users{{/:id}}');
+        t.assert.strictEqual(joinPath('users', '{/:id{/:tab}}'), '/users{/:id{/:tab}}');
+
+        // At the end of the parent
+        t.assert.strictEqual(joinPath('{:lang/}', 'users'), '/{:lang/}users');
+        t.assert.strictEqual(joinPath('api/{{:lang/}}', '/users'), '/api/{{:lang/}}users');
+    });
+
+    it('Adds the slash when the optional group does not replace it', (t: it.TestContext) => {
+        t.assert.strictEqual(joinPath('users', '{:id}'), '/users/{:id}');
+        t.assert.strictEqual(joinPath('{/:lang}', 'users'), '{/:lang}/users');
+
+        // Without the group, "/api" and "users" would be together
+        t.assert.strictEqual(joinPath('api{/:lang/}', 'users'), '/api{/:lang/}/users');
+    });
 });
