@@ -1,0 +1,141 @@
+# @bleed-believer/espresso
+
+Declare [Express](https://expressjs.com) endpoints with decorators, and group them in routers.
+
+- **It's still Express:** the endpoints receive the `req` and `res` of Express, and `useRouter` returns a middleware for your own application.
+- **A new controller per request:** the state kept in `this` is never shared between requests.
+- **Nested routers:** a router can contain controllers and other routers, and adds its path to all of them.
+
+## Installation
+
+```bash
+npm install @bleed-believer/espresso express
+npm install --save-dev @types/express
+```
+
+Requires Express 5 and ESM (the package has no CommonJS build). It uses TypeScript's experimental decorators, so enable them in your `tsconfig.json`:
+
+```json
+{
+    "compilerOptions": {
+        "experimentalDecorators": true
+    }
+}
+```
+
+## Quick start
+
+```ts
+import type { Request, Response } from 'express';
+
+import { Endpoint, Router, useRouter } from '@bleed-believer/espresso';
+import express from 'express';
+
+class BoxController {
+    @Endpoint('get')
+    list(_: Request, res: Response): void {
+        res.json([{ id: 1 }, { id: 2 }]);
+    }
+
+    @Endpoint('get', ':id')
+    async get(req: Request, res: Response): Promise<void> {
+        res.json({ id: Number(req.params.id) });
+    }
+}
+
+@Router({ path: 'boxes', children: [BoxController] })
+class BoxRouter { }
+
+@Router({ path: 'api', children: [BoxRouter] })
+class ApiRouter { }
+
+const app = express();
+app.use(useRouter(ApiRouter));
+app.listen(8080);
+
+// GET /api/boxes
+// GET /api/boxes/:id
+```
+
+## Controllers
+
+A controller is a class with methods decorated with `@Endpoint(method, path?)`:
+
+- `method` is `'get'`, `'put'`, `'post'`, `'patch'`, `'delete'` or `'options'`.
+- `path` is an Express path. Without it, the endpoint uses the path of its router.
+
+The methods can be sync or async, and can omit the parameters they don't use: `list()` and `list(req)` are valid too. They don't receive `next`.
+
+About the classes:
+
+- The constructor can't require arguments, because each request creates a new instance. Keep the data that must outlive a request outside of the controller.
+- Only instance methods can be endpoints, not static ones.
+- Endpoints aren't inherited. When a class extends a controller, only the methods decorated in the class itself are its endpoints.
+
+### Order of the endpoints
+
+Like in Express, the first endpoint that matches handles the request. They're registered in the order in which they're declared, so put the fixed paths before the ones with parameters:
+
+```ts
+class BoxController {
+    @Endpoint('get', 'heaviest')
+    heaviest(_: Request, res: Response): void { /* ... */ }
+
+    @Endpoint('get', ':id')
+    get(req: Request, res: Response): void { /* ... */ }
+}
+```
+
+## Routers
+
+`@Router({ path?, children })` groups controllers and other routers, in the order of `children`. A class is either a controller or a router, never both.
+
+The paths are joined with a single slash, so `boxes`, `/boxes` and `/boxes/` are equivalent. A router without `path` only groups its children.
+
+## Using a router
+
+`useRouter(RouterClass)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
+
+Body parsers, authentication and any other middleware are added to the application as usual, before the router:
+
+```ts
+app.use(express.json());
+app.use(useRouter(ApiRouter));
+```
+
+### Errors in the endpoints
+
+The errors thrown by an endpoint, rejected promises included, go to the error handlers of the application:
+
+```ts
+app.use(useRouter(ApiRouter));
+app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(500).json({ error: error.message });
+});
+```
+
+## Configuration errors
+
+An invalid declaration fails when your application starts, not when a request arrives:
+
+| Error                        | Thrown by     | Situation                                                          |
+| ---------------------------- | ------------- | ------------------------------------------------------------------ |
+| `StaticEndpointError`        | `@Endpoint()` | The method is static.                                              |
+| `InvalidEndpointTargetError` | `@Endpoint()` | The target isn't the prototype of a class.                         |
+| `RouterWithEndpointsError`   | `@Router()`   | The class already has endpoints.                                   |
+| `InvalidRouterChildError`    | `useRouter()` | A child is neither a router nor a controller with endpoints.       |
+| `InvalidRouterError`         | `useRouter()` | The class isn't decorated with `@Router()`.                        |
+
+## Exported types
+
+| Type                | Description                                    |
+| ------------------- | ---------------------------------------------- |
+| `EndpointMethod`    | The HTTP methods that `@Endpoint()` accepts.   |
+| `EndpointDecorator` | The decorator returned by `Endpoint()`.        |
+| `RouterOptions`     | The options of `@Router()`.                    |
+| `RouterDecorator`   | The decorator returned by `Router()`.          |
+| `ExpressMiddleware` | The middleware returned by `useRouter()`.      |
+
+## License
+
+[MIT](./LICENSE)

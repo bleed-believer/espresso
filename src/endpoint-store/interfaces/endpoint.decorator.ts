@@ -1,10 +1,10 @@
 import type { Request, Response } from 'express';
 
-export type EndpointDecorator = (
+type EndpointMethod = (req: Request, res: Response) => void | Promise<void>;
+
+/** Accepts methods that declare fewer parameters, like `list(req)` or `list()`. */
+export type EndpointDecorator = <T extends EndpointMethod>(
     target: { constructor: Function; },
     key: string | symbol,
-    descriptor: (
-        TypedPropertyDescriptor<(req: Request, res: Response) => Promise<void>> |
-        TypedPropertyDescriptor<(req: Request, res: Response) => void>
-    )
+    descriptor: TypedPropertyDescriptor<T>
 ) => void;

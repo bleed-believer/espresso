@@ -6,7 +6,13 @@
     "dist"
   ],
   "scripts": {
-    "test": "bleed test \"./src/**/*.test.ts\""
+    "e2e": "bleed test \"./src/**/*.e2e.ts\"",
+    "test": "bleed test \"./src/**/*.test.ts\"",
+    "build": "node --run build:cls && node --run build:mjs && node --run build:dts",
+    "build:cls": "rm -rf ./dist",
+    "build:mjs": "bleed build ./tsconfig.build.json",
+    "build:dts": "tsc -p ./tsconfig.declare.json",
+    "prepublishOnly": "node --run test && node --run e2e && node --run build"
   },
   "exports": {
     ".": {

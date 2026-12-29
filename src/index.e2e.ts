@@ -1,0 +1,251 @@
+import type { Request, Response, NextFunction } from 'express';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import { once } from 'node:events';
+import express from 'express';
+
+import { Endpoint, Router, useRouter } from './index.js';
+
+/*
+ * A warehouse with boxes, which can be stored in pallets:
+ *
+ *  GET     /api/boxes
+ *  POST    /api/boxes
+ *  GET     /api/boxes/heaviest
+ *  GET     /api/boxes/:id
+ *  PATCH   /api/boxes/:id
+ *  DELETE  /api/boxes/:id
+ *  GET     /api/pallets/:palletId/boxes
+ *  PUT     /api/pallets/:palletId/boxes/:boxId
+ */
+
+interface Box {
+    id: number;
+    weight: number;
+    palletId: number | null;
+}
+
+class HttpError extends Error {
+    readonly status: number;
+
+    constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
+    }
+}
+
+// Each request creates its own controller, so the data lives outside of them
+let boxes: Box[] = [];
+
+async function findBox(id: unknown): Promise<Box> {
+    await setTimeout(5);
+    const box = boxes.find(x => x.id === Number(id));
+    if (!box) {
+        throw new HttpError(404, `Box ${id} not found`);
+    }
+
+    return box;
+}
+
+class BoxController {
+    @Endpoint('get')
+    list(_: Request, res: Response): void {
+        res.json(boxes);
+    }
+
+    @Endpoint('post')
+    create(req: Request, res: Response): void {
+        if (typeof req.body.weight !== 'number') {
+            throw new HttpError(400, 'The weight must be a number');
+        }
+
+        const box: Box = { id: boxes.length + 1, weight: req.body.weight, palletId: null };
+        boxes.push(box);
+        res.status(201).json(box);
+    }
+
+    // Declared before ":id", which would also match this path
+    @Endpoint('get', 'heaviest')
+    heaviest(_: Request, res: Response): void {
+        res.json(boxes.toSorted((a, b) => b.weight - a.weight)[0]);
+    }
+
+    @Endpoint('get', ':id')
+    async get(req: Request, res: Response): Promise<void> {
+        res.json(await findBox(req.params.id));
+    }
+
+    @Endpoint('patch', ':id')
+    async update(req: Request, res: Response): Promise<void> {
+        const box = await findBox(req.params.id);
+        box.weight = req.body.weight;
+        res.json(box);
+    }
+
+    @Endpoint('delete', ':id')
+    async remove(req: Request, res: Response): Promise<void> {
+        const box = await findBox(req.params.id);
+        boxes = boxes.filter(x => x !== box);
+        res.status(204).end();
+    }
+}
+
+class PalletController {
+    @Endpoint('get', ':palletId/boxes')
+    listBoxes(req: Request, res: Response): void {
+        res.json(boxes.filter(x => x.palletId === Number(req.params.palletId)));
+    }
+
+    @Endpoint('put', ':palletId/boxes/:boxId')
+    async storeBox(req: Request, res: Response): Promise<void> {
+        const box = await findBox(req.params.boxId);
+        box.palletId = Number(req.params.palletId);
+        res.json(box);
+    }
+}
+
+@Router({
+    path: 'boxes',
+    children: [
+        BoxController
+    ]
+})
+class BoxRouter { }
+
+@Router({
+    path: 'pallets',
+    children: [
+        PalletController
+    ]
+})
+class PalletRouter { }
+
+@Router({
+    path: 'api',
+    children: [
+        BoxRouter,
+        PalletRouter
+    ]
+})
+class ApiRouter { }
+
+describe('Warehouse API', () => {
+    let server: Server;
+
+    /** Sends a request to the server. Resolves with the status and the parsed body. */
+    async function send(method: string, path: string, body?: object) {
+        const { port } = server.address() as AddressInfo;
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+            headers: { 'Content-Type': 'application/json' },
+            body: body && JSON.stringify(body),
+            method
+        });
+
+        const text = await response.text();
+        return { status: response.status, body: text ? JSON.parse(text) : null };
+    }
+
+    beforeEach(async () => {
+        boxes = [
+            { id: 1, weight: 6.66, palletId: null },
+            { id: 2, weight: 9.99, palletId: 10 },
+            { id: 3, weight: 1.12, palletId: 10 }
+        ];
+
+        const app = express();
+        app.use(express.json());
+        app.use(useRouter(ApiRouter));
+        app.use((_: Request, res: Response) => {
+            res
+                .status(404)
+                .json({ error: 'Unknown route' });
+        });
+
+        app.use((error: HttpError, _: Request, res: Response, _next: NextFunction) => {
+            res
+                .status(error.status ?? 500)
+                .json({ error: error.message });
+        });
+
+        server = app.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+    });
+
+    afterEach(async () => {
+        const closed = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await closed;
+    });
+
+    it('Reads the boxes', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/api/boxes'), { status: 200, body: boxes });
+        t.assert.deepStrictEqual(await send('GET', '/api/boxes/1'), {
+            status: 200,
+            body: { id: 1, weight: 6.66, palletId: null }
+        });
+    });
+
+    it('Prefers a fixed path declared before one with parameters', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('GET', '/api/boxes/heaviest'), {
+            status: 200,
+            body: { id: 2, weight: 9.99, palletId: 10 }
+        });
+    });
+
+    it('Creates, updates and deletes a box', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('POST', '/api/boxes', { weight: 5 }), {
+            status: 201,
+            body: { id: 4, weight: 5, palletId: null }
+        });
+
+        t.assert.deepStrictEqual(await send('PATCH', '/api/boxes/4', { weight: 7.5 }), {
+            status: 200,
+            body: { id: 4, weight: 7.5, palletId: null }
+        });
+
+        t.assert.deepStrictEqual(await send('DELETE', '/api/boxes/4'), {
+            status: 204,
+            body: null
+        });
+
+        t.assert.strictEqual((await send('GET', '/api/boxes/4')).status, 404);
+    });
+
+    it('Stores a box in a pallet', async (t: it.TestContext) => {
+        t.assert.deepStrictEqual(await send('PUT', '/api/pallets/20/boxes/1'), {
+            status: 200,
+            body: { id: 1, weight: 6.66, palletId: 20 }
+        });
+
+        t.assert.deepStrictEqual(await send('GET', '/api/pallets/20/boxes'), {
+            status: 200,
+            body: [{ id: 1, weight: 6.66, palletId: 20 }]
+        });
+    });
+
+    it('Sends the errors to the error handler', async (t: it.TestContext) => {
+        // Thrown by a sync endpoint
+        t.assert.deepStrictEqual(await send('POST', '/api/boxes', { weight: 'heavy' }), {
+            status: 400,
+            body: { error: 'The weight must be a number' }
+        });
+
+        // Rejected by an async endpoint
+        t.assert.deepStrictEqual(await send('GET', '/api/boxes/99'), {
+            status: 404,
+            body: { error: 'Box 99 not found' }
+        });
+    });
+
+    it('Leaves the unknown routes to the application', async (t: it.TestContext) => {
+        const unknown = { status: 404, body: { error: 'Unknown route' } };
+
+        t.assert.deepStrictEqual(await send('GET', '/boxes'), unknown);
+        t.assert.deepStrictEqual(await send('GET', '/api/trucks'), unknown);
+        t.assert.deepStrictEqual(await send('DELETE', '/api/boxes'), unknown);
+    });
+});

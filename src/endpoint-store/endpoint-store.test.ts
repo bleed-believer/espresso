@@ -231,6 +231,49 @@ describe('EndpointStore.set()', () => {
         t.assert.strictEqual(store.get(Target), null);
         t.assert.strictEqual(store.get(Object), null);
     });
+
+    it('Accepts methods with fewer parameters', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        class Target {
+            @store.set('get')
+            none(): void { }
+
+            @store.set('put')
+            one(req: Request): void { }
+
+            @store.set('post')
+            async asyncNone(): Promise<void> { }
+
+            @store.set('patch')
+            async asyncOne(req: Request): Promise<void> { }
+        }
+
+        t.assert.deepStrictEqual(
+            store.get(Target)?.map(x => x.method),
+            ['get', 'put', 'post', 'patch']
+        );
+    });
+
+    it('Only accepts methods with the signature of an endpoint', (t: it.TestContext) => {
+        const store = new EndpointStore();
+        class Target {
+            // The type check is what fails if the compiler starts to accept them
+            // @ts-expect-error
+            @store.set('get')
+            extraParameter(req: Request, res: Response, extra: number): void { }
+
+            // @ts-expect-error
+            @store.set('put')
+            wrongParameter(req: number): void { }
+
+            // @ts-expect-error
+            @store.set('post')
+            wrongResult(): string { return ''; }
+        }
+
+        // Only the types reject them
+        t.assert.strictEqual(store.get(Target)?.length, 3);
+    });
 });
 
 describe('EndpointStore.get()', () => {
