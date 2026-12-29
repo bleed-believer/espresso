@@ -180,7 +180,7 @@ app.use('/api', rateLimit);
 app.use(useEspressoRouter(ApiRouter, { caseSensitive: true, strict: true }));
 ```
 
-With `strict`, the endpoints only match without the slash at the end, even if their path was declared with one.
+With `strict`, the endpoints only match without the slash at the end, even if their path was declared with one. There are two exceptions: the path where the router is mounted matches with and without it, and a wildcard like `*path` also captures it.
 
 With `verbose`, the quick start prints the following. The path where the router is mounted isn't included:
 
