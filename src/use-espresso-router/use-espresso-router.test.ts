@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import type { EndpointMethod, EndpointResult } from '../endpoint-store/index.js';
-import type { UseEspressoRouterInject } from './interfaces/index.js';
+import type { UseEspressoRouterOptions, UseEspressoRouterInject } from './interfaces/index.js';
 
 import { describe, it } from 'node:test';
 
@@ -15,11 +15,11 @@ const fakeInject = (...endpoints: EndpointResult[]): UseEspressoRouterInject => 
 });
 
 /** Sends a request without a server. Resolves with what the endpoint or `next` received. */
-const send = (inject: UseEspressoRouterInject, method: string, url: string) => {
+const send = (inject: UseEspressoRouterInject, method: string, url: string, options?: UseEspressoRouterOptions) => {
     return new Promise<{ body?: string; next?: unknown[] }>(resolve => {
         const req = { method, url } as Request;
         const res = { end: (body: string) => resolve({ body }) } as Response;
-        useEspressoRouter(Api, inject)(req, res, (...next: unknown[]) => resolve({ next }));
+        useEspressoRouter(Api, options, inject)(req, res, (...next: unknown[]) => resolve({ next }));
     });
 };
 
@@ -27,7 +27,7 @@ describe('useEspressoRouter()', () => {
     it('Rejects a class that is not a router', (t: it.TestContext) => {
         class Other { }
 
-        t.assert.throws(() => useEspressoRouter(Other, fakeInject()), new InvalidRouterError('Other'));
+        t.assert.throws(() => useEspressoRouter(Other, undefined, fakeInject()), new InvalidRouterError('Other'));
     });
 
     it('Uses the routers of the decorators by default', (t: it.TestContext) => {
@@ -44,7 +44,7 @@ describe('useEspressoRouter()', () => {
             routerStore: { get() { throw error; } }
         };
 
-        t.assert.throws(() => useEspressoRouter(Api, inject), error);
+        t.assert.throws(() => useEspressoRouter(Api, undefined, inject), error);
     });
 
     it('Calls the endpoint of each HTTP method', async (t: it.TestContext) => {
@@ -82,7 +82,7 @@ describe('useEspressoRouter()', () => {
         // Express fills "params" with the ones of the mount path before calling the middleware
         for (const params of [{ tenantId: '7' }, { tenantId: '7', id: '1' }]) {
             const req = { method: 'GET', url: '/users/5', params } as unknown as Request;
-            useEspressoRouter(Api, inject)(req, {} as Response, () => { });
+            useEspressoRouter(Api, undefined, inject)(req, {} as Response, () => { });
         }
 
         // With the same name, the parameter of the endpoint wins
@@ -131,5 +131,68 @@ describe('useEspressoRouter()', () => {
             t.assert.strictEqual(next?.length, 1);
             t.assert.strictEqual(next[0], error);
         }
+    });
+
+    it('Ignores the case and the slash at the end by default', async (t: it.TestContext) => {
+        const inject = fakeInject({
+            callback: (_, res) => { res.end('users'); },
+            path: '/users',
+            method: 'get'
+        });
+
+        for (const url of ['/users', '/USERS', '/users/']) {
+            t.assert.deepStrictEqual(await send(inject, 'GET', url), { body: 'users' }, url);
+        }
+    });
+
+    it('Tells apart the case with "caseSensitive"', async (t: it.TestContext) => {
+        const options: UseEspressoRouterOptions = { caseSensitive: true };
+        const inject = fakeInject({
+            callback: (_, res) => { res.end('users'); },
+            path: '/users',
+            method: 'get'
+        });
+
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/users', options), { body: 'users' });
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/users/', options), { body: 'users' });
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/USERS', options), { next: [undefined] });
+    });
+
+    it('Tells apart the slash at the end with "strict"', async (t: it.TestContext) => {
+        const options: UseEspressoRouterOptions = { strict: true };
+        const inject = fakeInject({
+            callback: (_, res) => { res.end('users'); },
+            path: '/users',
+            method: 'get'
+        });
+
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/users', options), { body: 'users' });
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/USERS', options), { body: 'users' });
+        t.assert.deepStrictEqual(await send(inject, 'GET', '/users/', options), { next: [undefined] });
+    });
+
+    it('Prints the endpoints only with "verbose"', (t: it.TestContext) => {
+        const messages: string[] = [];
+        const inject: UseEspressoRouterInject = {
+            log: message => { messages.push(message); },
+            ...fakeInject(
+                { callback() { }, path: '/users', method: 'get' },
+                { callback() { }, path: '/users/:id', method: 'delete' },
+                { callback() { }, path: '/users', method: 'options' },
+                { callback() { }, method: 'post' }
+            )
+        };
+
+        useEspressoRouter(Api, undefined, inject);
+        useEspressoRouter(Api, { verbose: false }, inject);
+        t.assert.deepStrictEqual(messages, []);
+
+        useEspressoRouter(Api, { verbose: true }, inject);
+        t.assert.deepStrictEqual(messages, [
+            'GET     /users',
+            'DELETE  /users/:id',
+            'OPTIONS /users',
+            'POST    /'
+        ]);
     });
 });

@@ -13,7 +13,7 @@ npm install @bleed-believer/espresso express
 npm install --save-dev @types/express
 ```
 
-Requires Express 5 and ESM (the package has no CommonJS build). It uses TypeScript's experimental decorators, so enable them in your `tsconfig.json`:
+Requires Express 5.1 or later and ESM (the package has no CommonJS build). It uses TypeScript's experimental decorators, so enable them in your `tsconfig.json`:
 
 ```json
 {
@@ -86,6 +86,10 @@ class BoxController {
 }
 ```
 
+### `HEAD` requests
+
+Like in Express, a `get` endpoint also handles the `HEAD` requests of its path: the method runs completely, and only the body of the response is discarded. Avoid side effects in the `get` endpoints, and include `HEAD` in any middleware that checks `req.method`.
+
 ## Routers
 
 `@Router({ path?, children })` groups controllers and other routers, in the order of `children`. A class is either a controller or a router, never both.
@@ -96,7 +100,7 @@ An optional group can have its slash on any side, or none: `{:lang}`, `{/:lang}`
 
 ## Using a router
 
-`useEspressoRouter(RouterClass)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
+`useEspressoRouter(RouterClass, options?)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
 
 Body parsers, authentication and any other middleware are added to the application as usual, before the router:
 
@@ -106,6 +110,33 @@ app.use(useEspressoRouter(ApiRouter));
 ```
 
 Add CORS before the router too: Express answers the `OPTIONS` requests of the paths that have an endpoint, so they never reach a middleware added after it.
+
+### Options
+
+| Option          | Default | Description                                            |
+| --------------- | ------- | ------------------------------------------------------ |
+| `caseSensitive` | `false` | Tells apart `/Boxes` from `/boxes`.                    |
+| `strict`        | `false` | Tells apart `/boxes/` from `/boxes`.                   |
+| `verbose`       | `false` | Prints the endpoints in the console when it's created. |
+
+**Use the same routing settings as your application.** Express doesn't pass them to the routers, and with different ones a request can skip a middleware added by path, like the authentication, and still reach the endpoint:
+
+```ts
+app.enable('case sensitive routing');
+app.enable('strict routing');
+
+app.use('/api', authenticate);
+app.use(useEspressoRouter(ApiRouter, { caseSensitive: true, strict: true }));
+```
+
+With `strict`, the endpoints only match without the slash at the end, even if their path was declared with one.
+
+With `verbose`, the quick start prints the following. The path where the router is mounted isn't included:
+
+```
+GET     /api/boxes
+GET     /api/boxes/:id
+```
 
 ### Parameters in the mount path
 
@@ -117,7 +148,7 @@ app.use('/tenants/:tenantId', useEspressoRouter(BoxRouter));
 // GET /tenants/7/boxes/1 -> req.params is { tenantId: '7', id: '1' }
 ```
 
-When both paths use the same name, the parameter of the endpoint wins.
+When both paths use the same name, the parameter of the endpoint wins and the one of the mount path is lost, so use different names. This can't be detected when the application starts, unlike a parameter repeated between nested routers and their endpoints, which throws a `RepeatedParameterError`.
 
 ### Errors in the endpoints
 
@@ -146,17 +177,19 @@ An invalid declaration fails when your application starts, not when a request ar
 | `RouterWithEndpointsError`    | `@Router()`           | The class already has endpoints.                               |
 | `InvalidRouterChildError`     | `useEspressoRouter()` | A child is neither a router nor a controller with endpoints.   |
 | `CircularRouterError`         | `useEspressoRouter()` | A router contains itself, directly or through its children.    |
+| `RepeatedParameterError`      | `useEspressoRouter()` | A parameter is repeated in the full path of an endpoint.       |
 | `InvalidRouterError`          | `useEspressoRouter()` | The class isn't decorated with `@Router()`.                    |
 
 ## Exported types
 
-| Type                | Description                                       |
-| ------------------- | ------------------------------------------------- |
-| `EndpointMethod`    | The HTTP methods that `@Endpoint()` accepts.      |
-| `EndpointDecorator` | The decorator returned by `Endpoint()`.           |
-| `RouterOptions`     | The options of `@Router()`.                       |
-| `RouterDecorator`   | The decorator returned by `Router()`.             |
-| `ExpressMiddleware` | The middleware returned by `useEspressoRouter()`. |
+| Type                       | Description                                       |
+| -------------------------- | ------------------------------------------------- |
+| `EndpointMethod`           | The HTTP methods that `@Endpoint()` accepts.      |
+| `EndpointDecorator`        | The decorator returned by `Endpoint()`.           |
+| `RouterOptions`            | The options of `@Router()`.                       |
+| `RouterDecorator`          | The decorator returned by `Router()`.             |
+| `ExpressMiddleware`        | The middleware returned by `useEspressoRouter()`. |
+| `UseEspressoRouterOptions` | The options of `useEspressoRouter()`.             |
 
 ## License
 

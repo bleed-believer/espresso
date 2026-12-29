@@ -1,7 +1,8 @@
 import type { EndpointStoreObject, FlatEndpoint, RouterOptions, RouterDecorator } from './interfaces/index.js';
 import type { EndpointResult } from '../endpoint-store/index.js';
 
-import { RouterWithEndpointsError, InvalidRouterChildError, CircularRouterError } from './errors/index.js';
+import { RouterWithEndpointsError, InvalidRouterChildError, RepeatedParameterError, CircularRouterError } from './errors/index.js';
+import { findRepeatedParameter } from './find-repeated-parameter.js';
 import { joinPath } from './join-path.js';
 
 export class RouterStore {
@@ -47,10 +48,15 @@ export class RouterStore {
 
     get(constructor: new() => object): EndpointResult[] | null {
         const endpoints = this.#read(constructor, []);
-        return endpoints && endpoints.map(({ endpoint, paths }) => ({
-            ...endpoint,
-            path: joinPath(paths.filter(x => typeof x === 'string'))
-        }));
+        return endpoints && endpoints.map(({ endpoint, paths }) => {
+            const path = joinPath(paths.filter(x => typeof x === 'string'));
+            const parameter = findRepeatedParameter(path ?? '');
+            if (path !== undefined && parameter !== null) {
+                throw new RepeatedParameterError(parameter, path);
+            }
+
+            return { ...endpoint, path };
+        });
     }
 
     set(options: RouterOptions): RouterDecorator {

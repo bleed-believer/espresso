@@ -3,7 +3,7 @@ import type { EndpointResult } from '../endpoint-store/index.js';
 
 import { describe, it } from 'node:test';
 
-import { RouterWithEndpointsError, InvalidRouterChildError, CircularRouterError } from './errors/index.js';
+import { RouterWithEndpointsError, InvalidRouterChildError, RepeatedParameterError, CircularRouterError } from './errors/index.js';
 import { RouterStore } from './router-store.js';
 
 class Users { }
@@ -196,6 +196,31 @@ describe('RouterStore.get()', () => {
         // "Api" only leads to the cycle, so it isn't part of it
         options.children = [V2];
         t.assert.throws(() => store.get(Api), new CircularRouterError(['V2', 'V1', 'V2']));
+    });
+
+    it('Rejects a parameter repeated in the path of an endpoint', (t: it.TestContext) => {
+        const store = new RouterStore(fakeEndpointStore(
+            [Users, [endpoint(':id')]],
+            [Posts, [endpoint(':postId')]]
+        ));
+
+        @store.set({ path: 'users', children: [Users] })
+        class UsersRouter { }
+
+        @store.set({ path: 'posts', children: [Posts] })
+        class PostsRouter { }
+
+        @store.set({ path: 'tenants/:id', children: [PostsRouter, UsersRouter] })
+        class Tenants { }
+
+        t.assert.throws(
+            () => store.get(Tenants),
+            new RepeatedParameterError('id', '/tenants/:id/users/:id')
+        );
+
+        // The routers are valid on their own
+        t.assert.strictEqual(store.get(UsersRouter)?.[0].path, '/users/:id');
+        t.assert.strictEqual(store.get(PostsRouter)?.[0].path, '/posts/:postId');
     });
 
     it('Does not share routers between stores', (t: it.TestContext) => {

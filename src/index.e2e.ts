@@ -317,6 +317,29 @@ describe('Warehouse API', () => {
         });
     });
 
+    it('Protects the same paths as an application with stricter routing', async (t: it.TestContext) => {
+        const app = express();
+        app.enable('case sensitive routing');
+        app.enable('strict routing');
+        app.all('/api/boxes', (_: Request, res: Response) => {
+            res.status(401).json({ error: 'Unauthorized' });
+        });
+
+        app.use(useEspressoRouter(ApiRouter, { caseSensitive: true, strict: true }));
+        app.use((_: Request, res: Response) => {
+            res.status(404).json({ error: 'Unknown route' });
+        });
+
+        // Replaces the listener, so "send" and "afterEach" work with this application
+        server.removeAllListeners('request');
+        server.on('request', app);
+
+        t.assert.strictEqual((await send('GET', '/api/boxes')).status, 401);
+        t.assert.strictEqual((await send('GET', '/API/boxes')).status, 404);
+        t.assert.strictEqual((await send('GET', '/api/boxes/')).status, 404);
+        t.assert.strictEqual((await send('GET', '/api/boxes/1')).status, 200);
+    });
+
     it('Leaves the unknown routes to the application', async (t: it.TestContext) => {
         const unknown = { status: 404, body: { error: 'Unknown route' } };
 
