@@ -130,6 +130,23 @@ They run as part of each endpoint, unlike the ones added with `router.use()` in 
 
 Their errors go to the [error handlers of the application](#errors-in-the-endpoints), like the ones of the endpoints. An error handler, with its 4 parameters, isn't a valid middleware here.
 
+### Public and private endpoints
+
+A child can't skip the middlewares of its router. To leave some endpoints out of the authentication, group them in separate routers:
+
+```ts
+@Router({ children: [LoginController] })
+class PublicRouter { }
+
+@Router({ middlewares: [authenticate], children: [BoxRouter, PalletRouter] })
+class PrivateRouter { }
+
+@Router({ path: 'api', children: [PublicRouter, PrivateRouter] })
+class ApiRouter { }
+```
+
+`PublicRouter` and `PrivateRouter` have no `path`, so they don't change the ones of their endpoints: `/api/login`, `/api/boxes`... `authenticate` doesn't have to check the path, because it only runs for the endpoints of `PrivateRouter`, including the ones added later.
+
 ## Using a router
 
 `useEspressoRouter(RouterClass, options?)` returns an Express middleware. It only handles the requests that match an endpoint; the rest continue to the next middleware of your application.
